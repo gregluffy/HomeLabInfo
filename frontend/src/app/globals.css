@@ -1,13 +1,10 @@
 @import "tailwindcss";
 
+/* The UI is dark-only, whatever the OS theme: a light default painted the footer white, and
+   native controls (select popups, scrollbars) must render dark or options become unreadable. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-/* The UI is dark-only: render native controls (select popups, scrollbars, date pickers) dark too,
-   otherwise dropdown options show light text on a light background. */
-:root {
+  --background: #0a0a0a;
+  --foreground: #ededed;
   color-scheme: dark;
 }
 
@@ -24,12 +21,6 @@ select optgroup {
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
 
 body {
   background: var(--background);
