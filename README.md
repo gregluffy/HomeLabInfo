@@ -20,11 +20,19 @@ Discovering and managing your devices is easier than ever with our interactive t
 | :---: | :---: |
 | ![Network Topology](assets/network-topology-view.png) | ![Containers View](assets/containers-view.png) |
 
+### House Layout
+Draw how your network is physically built, from the dish on the roof down to every access point: floors, cable runs and hardware, linked to your real devices with live online/offline status. Right-click a server to see the Docker containers its agent reports.
+
+| House Layout | Agent Details |
+| :---: | :---: |
+| ![House Layout](assets/house-layout-view.png) | ![Agent Details](assets/house-layout-details.png) |
+
 ### Key Features
 
 *   **Instant DHCP Discovery**: Rapidly discover and identify devices the moment they connect and request an IP address, sending a webhook to inform you of new clients on your network — including the manufacturer resolved from the built-in IEEE OUI registry.
 *   **Intelligent Network Mapping**: Continuously scan and track your homelab infrastructure online and offline statuses.
 *   **Interactive Topology**: View and arrange a visual map of your network structure.
+*   **House Layout**: Draw your physical network floor by floor (cables, switches, access points, servers), linked to your scanned devices and agents, with live status, Docker container details and PNG/JSON export.
 *   **Container Management**: Manage and monitor your Docker containers across different agents from one central UI.
 *   **Optional Authentication**: Protect your dashboard with a username/password login — disabled by default so existing setups are unaffected.
 *   **Detailed Documentation**: For full setup and usage instructions, refer to our [User Manual](USER_MANUAL.md).
