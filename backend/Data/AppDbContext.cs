@@ -13,4 +13,5 @@ public class AppDbContext : DbContext
     public DbSet<VmAgent> VmAgents { get; set; }
     public DbSet<AppSetting> Settings { get; set; }
     public DbSet<User> Users { get; set; }
+    public DbSet<PhysicalDiagram> PhysicalDiagrams { get; set; }
 }

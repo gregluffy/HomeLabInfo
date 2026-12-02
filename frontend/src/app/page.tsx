@@ -2,7 +2,7 @@
 import NetworkSummaryCard from "../components/NetworkSummaryCard";
 import AppsSummaryCard from "../components/AppsSummaryCard";
 import Link from 'next/link';
-import { Network, Settings } from 'lucide-react';
+import { Network, Settings, House } from 'lucide-react';
 import { useState } from 'react';
 import SettingsModal from "../components/SettingsModal";
 import Logo from "@/components/Logo";
@@ -33,12 +33,15 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="flex items-center gap-4 flex-wrap">
-            <Link href="/topology" className="bg-neutral-800 hover:bg-neutral-700 border border-white/10 px-5 py-3 rounded-xl text-white font-semibold transition-all flex items-center gap-2 w-40 justify-center">
+            <Link href="/topology" className="bg-neutral-800 hover:bg-neutral-700 border border-white/10 px-5 py-3 rounded-xl text-white font-semibold transition-all flex items-center gap-2 w-44 justify-center whitespace-nowrap">
               <Network className="w-5 h-5 text-neutral-400" /> Topology
+            </Link>
+            <Link href="/house" className="bg-neutral-800 hover:bg-neutral-700 border border-white/10 px-5 py-3 rounded-xl text-white font-semibold transition-all flex items-center gap-2 w-44 justify-center whitespace-nowrap">
+              <House className="w-5 h-5 text-neutral-400" /> House Layout
             </Link>
             <button
               onClick={() => setIsSettingsOpen(true)}
-              className="bg-neutral-800 hover:bg-neutral-700 border border-white/10 px-5 py-3 rounded-xl text-white font-semibold transition-all flex items-center gap-2 w-40 justify-center"
+              className="bg-neutral-800 hover:bg-neutral-700 border border-white/10 px-5 py-3 rounded-xl text-white font-semibold transition-all flex items-center gap-2 w-44 justify-center whitespace-nowrap"
             >
               <Settings className="w-5 h-5 text-neutral-400" /> Settings
             </button>

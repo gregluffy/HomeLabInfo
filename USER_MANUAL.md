@@ -108,6 +108,27 @@ Devices are arranged in a **grid of up to 6 columns** beneath their subnet node,
 
 ---
 
+## 4b. House Layout (Physical Topology)
+The **House Layout** page (dashboard → **House Layout**) is a hand-drawn map of how your network is *physically* built: which floor each device sits on and which cable runs where, from the dish on the roof down to the last access point.
+
+### 4b.1 Drawing
+- **Components drawer (left):** drag a component (satellite dish, modem, router, switch, access point, server, NAS, TV, camera…) onto the canvas, or click it to drop it in the middle of the view. Hide or show the drawer with the panel icon.
+- **Floors & rooms:** **Add floor stack** creates *Roof → Attic → Floor 2 → Floor 1*. Add more with **Floor / Room**, rename and recolor them in the inspector, and resize them by their corners when selected. A component dropped inside a floor belongs to it and moves with it. Deleting a floor keeps its components.
+- **Cables:** hover a component to show its four connection dots and drag from one to another. The cable takes the type picked under **New cable type** (Cat5e/6/6a, fiber, coax, dish cable, Wi-Fi, USB, power). Click a cable to change its type or add a label such as "15m through the wall".
+- **Notes:** add sticky notes for anything else.
+- **Delete:** select an item and press `Delete`/`Backspace`, or use the inspector's delete button.
+
+### 4b.2 Linking to real devices
+Select a component and choose a scanned device or VM agent under **Real device**. The component then shows the live IP and a status dot (green online, red offline, amber if the linked device was removed). Components still carrying their generic name take the device's name when linked.
+
+### 4b.3 Saving, exporting & importing
+- **Save** (or `Ctrl+S`) stores the layout on the server. The button shows `*` when there are unsaved changes. You can keep several layouts: switch between them in the dropdown, and use **New** / the trash button to create or delete one.
+- **PNG** downloads an image of the whole layout.
+- **JSON** downloads the layout as data, including a `linkedDevices` list with the hostname, IP and MAC of every linked device.
+- **Import** loads a JSON export. Device links are re-matched by MAC address, so an export from another HomeLabInfo instance links to the right devices. Click **Save** afterwards to keep it.
+
+---
+
 ## 5. Agents & Containers
 To get the most out of HomeLabInfo, you should install the **HomeLabInfo Agent** on your Linux VMs or Servers.
 

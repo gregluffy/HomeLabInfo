@@ -13,6 +13,7 @@
 * On double click of the Containers node the name shown is wrong.
 * Maybe an login functionality.
 * Maybe export the topology as json to give the ability to have the topology as actual data.
+* House Layout: draw the physical network (floors, cable runs, hardware) linked to real devices, with save and PNG/JSON export/import.
 
 # Todo
 * Add and ability to add notes on the Topology view. 
