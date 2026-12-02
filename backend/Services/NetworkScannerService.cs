@@ -130,6 +130,20 @@ public class NetworkScannerService
             await Task.WhenAll(arpOnlyTasks);
         }
 
+        // A machine never appears in its own scan: arp-scan gets no reply from itself and the
+        // ARP table only lists neighbours. Add this server's own addresses in the scanned subnets.
+        var localAddresses = GetLocalAddresses();
+        var alreadyFound = foundHostsBag.Select(h => h.IPAddress).ToHashSet();
+        var selfTasks = SelectSelfAddresses(localAddresses, prefixes, alreadyFound)
+            .Select(a => Task.Run(() => AddSelfAsync(a.IPAddress, a.MacAddress, foundHostsBag)))
+            .ToList();
+        await Task.WhenAll(selfTasks);
+
+        // Own MACs, for when the ping sweep found this server: its ARP table never lists itself.
+        var selfMacs = SelectSelfAddresses(localAddresses, prefixes, new HashSet<string>())
+            .Where(a => a.MacAddress.Length > 0)
+            .ToDictionary(a => a.IPAddress, a => a.MacAddress);
+
         var mdnsNames = await mdnsTask;
 
         var sortedHosts = foundHostsBag
@@ -138,9 +152,10 @@ public class NetworkScannerService
 
         foreach (var host in sortedHosts)
         {
-            if (string.IsNullOrEmpty(host.MacAddress) && arpTable.TryGetValue(host.IPAddress, out var mac))
+            if (string.IsNullOrEmpty(host.MacAddress))
             {
-                host.MacAddress = mac;
+                if (arpTable.TryGetValue(host.IPAddress, out var mac)) host.MacAddress = mac;
+                else if (selfMacs.TryGetValue(host.IPAddress, out var selfMac)) host.MacAddress = selfMac;
             }
 
             if (mdnsNames.TryGetValue(host.IPAddress, out var mdnsName))
@@ -198,6 +213,94 @@ public class NetworkScannerService
         {
             return null;
         }
+    }
+
+    /// <summary>An IPv4 address held by this machine, with the MAC of the interface holding it.</summary>
+    public sealed record LocalAddress(string InterfaceName, string IPAddress, string MacAddress, bool IsUp, bool IsLoopback);
+
+    /// <summary>
+    /// Picks this machine's own addresses that belong in a scan of <paramref name="prefixes"/>:
+    /// IPv4, inside a scanned /24, on an interface that is not down, not loopback, not a /24
+    /// network/broadcast address, and not already found by the scan. Each IP is returned once,
+    /// preferring an entry that has a real MAC.
+    /// </summary>
+    public static List<LocalAddress> SelectSelfAddresses(
+        IEnumerable<LocalAddress> localAddresses, IEnumerable<string> prefixes, IReadOnlySet<string> alreadyFound)
+    {
+        var prefixList = prefixes.ToList();
+        var byIp = new Dictionary<string, LocalAddress>();
+        foreach (var a in localAddresses)
+        {
+            if (!a.IsUp || a.IsLoopback) continue;
+            if (!System.Net.IPAddress.TryParse(a.IPAddress, out var parsed)
+                || parsed.AddressFamily != AddressFamily.InterNetwork
+                || System.Net.IPAddress.IsLoopback(parsed)) continue;
+            var ip = parsed.ToString();
+            if (ip.EndsWith(".0") || ip.EndsWith(".255")) continue;
+            if (!prefixList.Any(p => ip.StartsWith(p, StringComparison.Ordinal))) continue;
+            if (alreadyFound.Contains(ip)) continue;
+
+            if (!byIp.TryGetValue(ip, out var existing) || (existing.MacAddress.Length == 0 && a.MacAddress.Length > 0))
+            {
+                byIp[ip] = a with { IPAddress = ip };
+            }
+        }
+        return byIp.Values.OrderBy(a => IpSortKey(a.IPAddress)).ToList();
+    }
+
+    /// <summary>Formats a 6-byte hardware address as "AA:BB:CC:DD:EE:FF"; anything else (none, all zeros) as "".</summary>
+    public static string FormatMac(byte[]? bytes)
+    {
+        if (bytes is not { Length: 6 } || bytes.All(b => b == 0)) return string.Empty;
+        return string.Join(':', bytes.Select(b => b.ToString("X2", CultureInfo.InvariantCulture)));
+    }
+
+    private List<LocalAddress> GetLocalAddresses()
+    {
+        var result = new List<LocalAddress>();
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                string mac;
+                try { mac = FormatMac(nic.GetPhysicalAddress().GetAddressBytes()); }
+                catch { mac = string.Empty; }
+
+                bool isUp = nic.OperationalStatus != OperationalStatus.Down;
+                bool isLoopback = nic.NetworkInterfaceType == NetworkInterfaceType.Loopback;
+                foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    result.Add(new LocalAddress(nic.Name, ua.Address.ToString(), mac, isUp, isLoopback));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            // Self-detection is a bonus; never let it fail the scan.
+            _logger.LogWarning(ex, "Could not read local network interfaces; this server will not list itself.");
+        }
+        return result;
+    }
+
+    /// <summary>Adds this server itself. Named by reverse DNS, else the machine's hostname; never port-scanned.</summary>
+    private async Task AddSelfAsync(string ipAddress, string macAddress, ConcurrentBag<NetworkDevice> listToAdd)
+    {
+        string hostName = await GetHostNameAsync(ipAddress);
+        if (IsUnknownName(hostName))
+        {
+            try { hostName = Dns.GetHostName(); } catch { /* keep "Unknown" */ }
+            if (string.IsNullOrWhiteSpace(hostName)) hostName = "Unknown";
+        }
+
+        listToAdd.Add(new NetworkDevice
+        {
+            HostName = hostName,
+            IPAddress = ipAddress,
+            MacAddress = macAddress,
+            Status = "Online",
+            LastSeen = DateTime.UtcNow
+        });
     }
 
     private static bool IsUnknownName(string name) =>
