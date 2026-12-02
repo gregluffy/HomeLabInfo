@@ -129,6 +129,8 @@ environment:
 
 Contributions are welcome! As this project is licensed under the GNU GPLv3, any modifications or improvements you contribute must also be released under the same license, ensuring the project remains free and open-source for everyone.
 
+Project conventions for contributors and coding agents are in [AGENTS.md](AGENTS.md); maintainers publish releases as described in [RELEASING.md](RELEASING.md).
+
 ## Community & Feedback
 
 HomeLabInfo is built for the community. If you have suggestions, feature requests, or find a bug, please:
