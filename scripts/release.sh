@@ -6,14 +6,18 @@
 # pushes them to Docker Hub, then tags the release and publishes it on GitHub.
 #
 # Usage:
-#   scripts/release.sh 1.0.0.21 --notes notes.md          # full release
-#   scripts/release.sh 1.0.0.21-RC1 --notes notes.md      # release candidate
+#   scripts/release.sh 1.0.0.21                           # full release
+#   scripts/release.sh 1.0.0.21-RC1                       # release candidate
 #   scripts/release.sh 1.0.0.21 --dry-run                 # checks + builds, publishes nothing
 #
 # Options:
-#   --notes FILE   Markdown release notes for GitHub (required unless --dry-run)
+#   --notes FILE   Release notes to use instead of RELEASE_NOTES.md
 #   --dry-run      Run every check and build both images, but change and push nothing
 #   --yes          Don't ask for the final confirmation (for non-interactive runs)
+#
+# Release notes: RELEASE_NOTES.md (repo root, committed) holds only the latest
+# release's notes. Its first line must be "# vX" for the version being released,
+# so stale notes are never published; that heading is dropped from the GitHub text.
 #
 # What a release does, in order (nothing leaves this machine until step 5):
 #   1. Checks: on `develop`, clean tree, in sync with origin, tag unused, tools ready
@@ -53,26 +57,26 @@ while [[ $# -gt 0 ]]; do
     --notes)   NOTES="${2:-}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --yes)     ASSUME_YES=1; shift ;;
-    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -E/p' "$0" | sed '$d'; exit 0 ;;
     -*)        die "Unknown option: $1" ;;
     *)         [[ -z "$VERSION" ]] || die "Only one version may be given"; VERSION="$1"; shift ;;
   esac
 done
 
-[[ -n "$VERSION" ]] || die "Give a version, e.g. scripts/release.sh 1.0.0.21 --notes notes.md"
+[[ -n "$VERSION" ]] || die "Give a version, e.g. scripts/release.sh 1.0.0.21"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(-RC[0-9]*)?$ ]] \
   || die "Version must look like 1.0.0.21 or 1.0.0.21-RC1 (got '$VERSION')"
 TAG="v$VERSION"
 IS_RC=0; [[ "$VERSION" == *-RC* ]] && IS_RC=1
 
-if [[ $DRY_RUN -eq 0 ]]; then
-  [[ -n "$NOTES" ]] || die "--notes FILE is required for a release (GitHub release text)"
-  [[ -s "$NOTES" ]] || die "Notes file '$NOTES' is missing or empty"
+if [[ -n "$NOTES" ]]; then
+  [[ -f "$NOTES" ]] || die "Notes file '$NOTES' not found"
   NOTES="$(cd "$(dirname "$NOTES")" && pwd)/$(basename "$NOTES")"
 fi
 
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
+NOTES="${NOTES:-$ROOT/RELEASE_NOTES.md}"
 
 # ── 1. Preflight ─────────────────────────────────────────────────────────────
 step "Preflight checks"
@@ -92,6 +96,20 @@ git merge-base --is-ancestor origin/main develop || die "origin/main has commits
 if git rev-parse --verify --quiet refs/heads/main >/dev/null; then
   git merge-base --is-ancestor main origin/main || require "Local main has commits that are not on origin/main; push or drop them first"
 fi
+
+# Release notes: must exist, start with "# $TAG", and have text under that heading.
+NOTES_BODY="$(mktemp)"; BUILD_DIRS+=("$NOTES_BODY")
+NOTES_HEADING="$( [[ -f "$NOTES" ]] && grep -m1 -v '^[[:space:]]*$' "$NOTES" || true)"
+if [[ ! -f "$NOTES" ]]; then
+  require "Release notes not found: $NOTES"
+elif [[ "$NOTES_HEADING" != "# $TAG" ]]; then
+  require "$(basename "$NOTES") must start with '# $TAG' (found '${NOTES_HEADING:-nothing}'). Write this release's notes there first."
+else
+  # Everything after the heading, without leading blank lines.
+  awk -v h="# $TAG" 'found { if (body || NF) { body = 1; print } } $0 == h && !found { found = 1 }' "$NOTES" > "$NOTES_BODY"
+  [[ -s "$NOTES_BODY" ]] || require "$(basename "$NOTES") has no text under '# $TAG'"
+fi
+echo "  release notes: $(basename "$NOTES") ($(wc -l < "$NOTES_BODY") lines)"
 
 CURRENT="$(grep -oPm1 '(?<=<Version>)[^<]+' backend/HomeLabInfo.Api.csproj)"
 echo "  current version: $CURRENT  →  new version: $VERSION"
@@ -211,7 +229,7 @@ git push --quiet origin develop main "$TAG"
 
 # ── 7. GitHub release ────────────────────────────────────────────────────────
 step "Creating GitHub release $TAG"
-gh_args=(--title "$TAG" --notes-file "$NOTES" --verify-tag)
+gh_args=(--title "$TAG" --notes-file "$NOTES_BODY" --verify-tag)
 if [[ $IS_RC -eq 1 ]]; then gh_args+=(--prerelease); else gh_args+=(--latest); fi
 gh release create "$TAG" "${gh_args[@]}"
 
