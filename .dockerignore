@@ -1,0 +1,15 @@
+# Keep host build output and local data out of image builds: the Dockerfiles
+# restore and build everything themselves, for each target platform.
+.git
+**/node_modules
+**/.next
+**/bin
+**/obj
+**/Database
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/.env*
+agent/appsettings.json
+assets
+Roadmap

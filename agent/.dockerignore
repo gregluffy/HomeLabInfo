@@ -1,0 +1,4 @@
+# Host build output must not overwrite what the Dockerfile restores/publishes.
+bin
+obj
+appsettings.json

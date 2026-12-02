@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# =============================================================================
+# HomeLab Info — release from this machine
+# =============================================================================
+# Replaces the old GitLab CI. Builds the multi-arch Docker images locally,
+# pushes them to Docker Hub, then tags the release and publishes it on GitHub.
+#
+# Usage:
+#   scripts/release.sh 1.0.0.21 --notes notes.md          # full release
+#   scripts/release.sh 1.0.0.21-RC1 --notes notes.md      # release candidate
+#   scripts/release.sh 1.0.0.21 --dry-run                 # checks + builds, publishes nothing
+#
+# Options:
+#   --notes FILE   Markdown release notes for GitHub (required unless --dry-run)
+#   --dry-run      Run every check and build both images, but change and push nothing
+#   --yes          Don't ask for the final confirmation (for non-interactive runs)
+#
+# What a release does, in order (nothing leaves this machine until step 5):
+#   1. Checks: on `develop`, clean tree, in sync with origin, tag unused, tools ready
+#   2. Runs the backend tests and the frontend lint + build
+#   3. Commits "chore: bump version to X" on develop (csproj x2, package.json/lock, manual)
+#   4. Merges develop into main (--no-ff), tags vX, fast-forwards develop to that merge
+#   5. Builds linux/amd64 + linux/arm64 images from that commit and pushes them:
+#        gfountopoulos/homelabinfo:vX        gfountopoulos/homelabinfo-agent:vX
+#        ...and :latest for full releases (never for -RC versions)
+#   6. Pushes develop, main and the tag to origin
+#   7. Creates the GitHub release (marked pre-release for -RC versions)
+# If anything fails before step 6, origin is untouched; the script prints how to
+# undo the local commit/merge/tag.
+#
+# Requires: git, docker with buildx (+ QEMU/binfmt for arm64), `docker login`
+# to Docker Hub, gh (authenticated), dotnet SDK, node/npm.
+# =============================================================================
+set -Eeuo pipefail
+
+HUB_APP="gfountopoulos/homelabinfo"
+HUB_AGENT="gfountopoulos/homelabinfo-agent"
+PLATFORMS="linux/amd64,linux/arm64"
+BUILDER="multiarch-builder"
+
+die()  { echo "❌ $*" >&2; exit 1; }
+
+# Temporary build contexts, removed however the script ends.
+BUILD_DIRS=()
+cleanup() { if (( ${#BUILD_DIRS[@]} )); then rm -rf "${BUILD_DIRS[@]}"; fi; }
+trap cleanup EXIT
+step() { echo; echo "▶ $*"; }
+
+# ── Arguments ────────────────────────────────────────────────────────────────
+VERSION="" NOTES="" DRY_RUN=0 ASSUME_YES=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --notes)   NOTES="${2:-}"; shift 2 ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    --yes)     ASSUME_YES=1; shift ;;
+    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
+    -*)        die "Unknown option: $1" ;;
+    *)         [[ -z "$VERSION" ]] || die "Only one version may be given"; VERSION="$1"; shift ;;
+  esac
+done
+
+[[ -n "$VERSION" ]] || die "Give a version, e.g. scripts/release.sh 1.0.0.21 --notes notes.md"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(-RC[0-9]*)?$ ]] \
+  || die "Version must look like 1.0.0.21 or 1.0.0.21-RC1 (got '$VERSION')"
+TAG="v$VERSION"
+IS_RC=0; [[ "$VERSION" == *-RC* ]] && IS_RC=1
+
+if [[ $DRY_RUN -eq 0 ]]; then
+  [[ -n "$NOTES" ]] || die "--notes FILE is required for a release (GitHub release text)"
+  [[ -s "$NOTES" ]] || die "Notes file '$NOTES' is missing or empty"
+  NOTES="$(cd "$(dirname "$NOTES")" && pwd)/$(basename "$NOTES")"
+fi
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+# ── 1. Preflight ─────────────────────────────────────────────────────────────
+step "Preflight checks"
+for tool in git docker dotnet npm gh; do command -v "$tool" >/dev/null || die "'$tool' is not installed"; done
+docker buildx version >/dev/null 2>&1 || die "docker buildx is not available"
+
+# A dry run publishes nothing, so state problems are only warnings there; a release stops.
+require() { if [[ $DRY_RUN -eq 1 ]]; then echo "  ⚠ $1 (a real release would stop here)"; else die "$1"; fi; }
+
+[[ "$(git branch --show-current)" == "develop" ]] || require "Not on the develop branch"
+[[ -z "$(git status --porcelain)" ]] || require "Working tree is not clean; commit or stash first"
+
+git fetch --quiet origin --tags
+[[ "$(git rev-parse develop)" == "$(git rev-parse origin/develop)" ]] || require "develop is not in sync with origin/develop (pull or push first)"
+git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null && die "Tag $TAG already exists"
+git merge-base --is-ancestor origin/main develop || die "origin/main has commits that are not in develop; merge main into develop first"
+if git rev-parse --verify --quiet refs/heads/main >/dev/null; then
+  git merge-base --is-ancestor main origin/main || require "Local main has commits that are not on origin/main; push or drop them first"
+fi
+
+CURRENT="$(grep -oPm1 '(?<=<Version>)[^<]+' backend/HomeLabInfo.Api.csproj)"
+echo "  current version: $CURRENT  →  new version: $VERSION"
+[[ "$CURRENT" != "$VERSION" ]] || die "Version $VERSION is already set; pick the next one"
+
+if [[ $DRY_RUN -eq 0 ]]; then
+  gh auth status >/dev/null 2>&1 || die "gh is not logged in (run: gh auth login)"
+  grep -q '"https://index.docker.io/v1/"' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" 2>/dev/null \
+    || die "Not logged in to Docker Hub (run: docker login)"
+fi
+
+# A docker-container builder is needed for multi-arch; create it once if missing.
+if ! docker buildx inspect "$BUILDER" >/dev/null 2>&1; then
+  echo "  creating buildx builder '$BUILDER'"
+  docker buildx create --name "$BUILDER" --driver docker-container >/dev/null
+fi
+docker buildx inspect "$BUILDER" --bootstrap | grep -q 'linux/arm64' \
+  || die "Builder '$BUILDER' cannot build linux/arm64. Install QEMU binfmt: docker run --privileged --rm tonistiigi/binfmt --install arm64"
+
+# ── 2. Tests and builds ──────────────────────────────────────────────────────
+step "Backend tests"
+dotnet test backend/Tests/HomeLabInfo.Api.Tests.csproj --nologo -v quiet
+
+step "Frontend lint + build"
+(cd frontend && npm ci --no-audit --no-fund --loglevel=error && npm run lint && npm run build >/dev/null)
+
+# ── Image build helper ───────────────────────────────────────────────────────
+# Images are built from a clean export of a commit (like CI did), never from the working
+# tree: local node_modules/.next/bin/obj must not end up in what users pull.
+build_images() {  # $1 = "push" or "check", $2 = commit-ish to build
+  local mode="$1" ref="$2" ctx app_tags agent_tags out
+  ctx="$(mktemp -d)"
+  BUILD_DIRS+=("$ctx")
+  git archive "$ref" | tar -x -C "$ctx"
+  echo "  building from a clean export of $ref ($(git rev-parse --short "$ref^{commit}"))"
+  app_tags=(-t "$HUB_APP:$TAG"); agent_tags=(-t "$HUB_AGENT:$TAG")
+  if [[ $IS_RC -eq 0 ]]; then app_tags+=(-t "$HUB_APP:latest"); agent_tags+=(-t "$HUB_AGENT:latest"); fi
+  if [[ "$mode" == "push" ]]; then out=(--push); else out=(); fi
+
+  step "Building $HUB_APP ($PLATFORMS)${out:+ and pushing}"
+  docker buildx build --builder "$BUILDER" --platform "$PLATFORMS" "${app_tags[@]}" "${out[@]}" -f "$ctx/Dockerfile" "$ctx"
+
+  step "Building $HUB_AGENT ($PLATFORMS)${out:+ and pushing}"
+  docker buildx build --builder "$BUILDER" --platform "$PLATFORMS" "${agent_tags[@]}" "${out[@]}" -f "$ctx/agent/Dockerfile" "$ctx/agent"
+}
+
+if [[ $DRY_RUN -eq 1 ]]; then
+  build_images check HEAD
+  echo
+  echo "✅ Dry run passed. A real run would release $TAG:"
+  echo "   images: $HUB_APP:$TAG, $HUB_AGENT:$TAG$([[ $IS_RC -eq 0 ]] && echo ' (+ :latest)')"
+  echo "   git:    bump commit on develop, merge into main, tag $TAG, push all three"
+  echo "   github: release $TAG$([[ $IS_RC -eq 1 ]] && echo ' (pre-release)')"
+  exit 0
+fi
+
+# ── Confirmation ─────────────────────────────────────────────────────────────
+echo
+echo "About to publish $TAG: Docker Hub images$([[ $IS_RC -eq 0 ]] && echo ' (including :latest, which users pull)'), git tag, GitHub release."
+if [[ $ASSUME_YES -eq 0 ]]; then
+  read -r -p "Type the version ($VERSION) to continue: " answer
+  [[ "$answer" == "$VERSION" ]] || die "Aborted"
+fi
+
+START_DEVELOP="$(git rev-parse develop)"
+START_MAIN="$(git rev-parse --verify --quiet refs/heads/main || true)"
+undo_hint() {
+  echo
+  echo "Nothing was pushed to origin. To undo the local changes:"
+  if [[ -n "$START_MAIN" ]]; then
+    echo "  git tag -d $TAG 2>/dev/null; git checkout -f main && git reset --hard $START_MAIN"
+  else
+    echo "  git tag -d $TAG 2>/dev/null; git checkout -f develop && git branch -D main"
+  fi
+  echo "  git checkout -f develop && git reset --hard $START_DEVELOP"
+}
+# Report once, from the main shell (set -E makes subshells inherit the trap too).
+trap '[[ $BASH_SUBSHELL -eq 0 ]] && { echo "❌ Release failed."; undo_hint; }' ERR
+
+# ── 3. Version bump on develop ───────────────────────────────────────────────
+step "Bumping version to $VERSION"
+sed -i -E "s|<Version>[^<]+</Version>|<Version>$VERSION</Version>|" backend/HomeLabInfo.Api.csproj agent/HomeLabInfo.Agent.csproj
+# npm only accepts 3-part semver (npm version rejects 1.0.0.21), so set the field directly.
+RELEASE_VERSION="$VERSION" node -e '
+  const fs = require("fs"), v = process.env.RELEASE_VERSION;
+  for (const f of ["frontend/package.json", "frontend/package-lock.json"]) {
+    const j = JSON.parse(fs.readFileSync(f, "utf8"));
+    j.version = v;
+    if (j.packages && j.packages[""]) j.packages[""].version = v;
+    fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
+  }'
+for f in backend/HomeLabInfo.Api.csproj agent/HomeLabInfo.Agent.csproj; do
+  grep -q "<Version>$VERSION</Version>" "$f" || { echo "version bump failed in $f"; false; }
+done
+sed -i -E "s|^\*Manual Version: [^*]+\*|*Manual Version: $VERSION*|" USER_MANUAL.md
+git add backend/HomeLabInfo.Api.csproj agent/HomeLabInfo.Agent.csproj frontend/package.json frontend/package-lock.json USER_MANUAL.md
+git commit --quiet -m "chore: bump version to $VERSION"
+
+# ── 4. Merge into main and tag ───────────────────────────────────────────────
+step "Merging develop into main and tagging $TAG"
+# Local main is never ahead of origin/main (checked above), so starting from origin/main loses nothing.
+git checkout --quiet -B main origin/main
+git merge --quiet --no-ff develop -m "Merge branch 'develop'"
+git tag -a "$TAG" -m "Release $TAG"
+# Bring develop up to the release merge (as done by hand before), so main never has
+# commits develop lacks and the next release starts from the same point.
+git checkout --quiet develop
+git merge --quiet --ff-only main
+
+# ── 5. Images, built from the tagged commit ──────────────────────────────────
+build_images push "$TAG"
+
+# ── 6. Push git ──────────────────────────────────────────────────────────────
+trap - ERR
+step "Pushing develop, main and $TAG to origin"
+git push --quiet origin develop main "$TAG"
+
+# ── 7. GitHub release ────────────────────────────────────────────────────────
+step "Creating GitHub release $TAG"
+gh_args=(--title "$TAG" --notes-file "$NOTES" --verify-tag)
+if [[ $IS_RC -eq 1 ]]; then gh_args+=(--prerelease); else gh_args+=(--latest); fi
+gh release create "$TAG" "${gh_args[@]}"
+
+echo
+echo "✅ Released $TAG"
