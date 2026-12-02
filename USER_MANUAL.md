@@ -214,5 +214,5 @@ openssl rand -base64 32
 
 ---
 
-*Manual Version: 1.0.0.20*  
+*Manual Version: 1.0.0.21*  
 *Last Updated: October 2026*
