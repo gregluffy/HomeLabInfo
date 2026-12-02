@@ -6,6 +6,7 @@ import AddAgentModal from "./AddAgentModal";
 import { semverGt, fetchLatestRelease, GITHUB_REPO_URL } from "../lib/versionUtils";
 import { apiFetch } from "@/lib/apiFetch";
 import type { AgentStats, DockerContainer, VmAgent } from "@/lib/types";
+import { btnPrimary } from "@/lib/ui";
 
 // ─── Version status helpers ───────────────────────────────────────────────────
 
@@ -107,8 +108,8 @@ export default function AppsSummaryCard() {
 
           <button 
             onClick={() => { setAgentToEdit(null); setIsModalOpen(true); }}
-            className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors shadow-lg shadow-indigo-900/20">
-            <Plus className="w-4 h-4" /> Add Agent
+            className={btnPrimary}>
+            <Plus className="w-3.5 h-3.5" /> Add Agent
           </button>
         </div>
       </div>

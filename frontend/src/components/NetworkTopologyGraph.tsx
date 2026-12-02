@@ -27,6 +27,7 @@ import '@xyflow/react/dist/style.css';
 import { Server, Router, Download, X, Save, Trash2, Box, Network } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { apiFetch } from '@/lib/apiFetch';
+import { btn, btnDanger, btnPrimary } from '@/lib/ui';
 import type { DockerContainer, HostMetrics, NetworkDevice, VmAgent } from '@/lib/types';
 
 // Custom Node types
@@ -796,9 +797,9 @@ function InnerGraph() {
           <Panel position="top-right" className="!m-6 flex flex-col gap-3 items-end">
             <button 
               onClick={downloadGraph}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-white font-semibold transition-colors flex items-center gap-2 shadow-lg shadow-indigo-500/20"
+              className={`${btn} !bg-neutral-900/90 backdrop-blur`}
             >
-              <Download className="w-4 h-4" /> Export as PNG
+              <Download className="w-3.5 h-3.5" /> Export PNG
             </button>
           </Panel>
         </ReactFlow>
@@ -842,15 +843,15 @@ function InnerGraph() {
             <div className="flex justify-between items-center pt-4 border-t border-white/5">
               <button 
                  onClick={deleteNode} 
-                 className={`flex items-center gap-2 text-rose-500 hover:text-rose-400 hover:bg-rose-500/10 px-3 py-2 rounded-lg font-semibold transition-colors ${(editingNode.id === 'router' || (editingNode.data as GraphNodeData).status === 'Online') ? 'opacity-50 cursor-not-allowed' : ''}`}
+                 className={btnDanger}
                  disabled={editingNode.id === 'router' || (editingNode.data as GraphNodeData).status === 'Online'} // Only offline devices should be deleted safely
                  title={editingNode.id === 'router' ? "Cannot delete the main router." : (editingNode.data as GraphNodeData).status === 'Online' ? "Cannot delete Online entities. They must be offline first." : ""}
               >
-                 <Trash2 className="w-4 h-4" /> Delete
+                 <Trash2 className="w-3.5 h-3.5" /> Delete
               </button>
               
-              <button onClick={saveEdit} className="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded-lg font-semibold flex items-center gap-2 transition-colors">
-                <Save className="w-4 h-4"/> Save
+              <button onClick={saveEdit} className={btnPrimary}>
+                <Save className="w-3.5 h-3.5"/> Save
               </button>
             </div>
           </div>

@@ -6,6 +6,7 @@ import { Network, Settings, House } from 'lucide-react';
 import { useState } from 'react';
 import SettingsModal from "../components/SettingsModal";
 import Logo from "@/components/Logo";
+import { btn } from "@/lib/ui";
 
 export default function Dashboard() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -32,18 +33,18 @@ export default function Dashboard() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-4 flex-wrap">
-            <Link href="/topology" className="bg-neutral-800 hover:bg-neutral-700 border border-white/10 px-5 py-3 rounded-xl text-white font-semibold transition-all flex items-center gap-2 w-44 justify-center whitespace-nowrap">
-              <Network className="w-5 h-5 text-neutral-400" /> Topology
+          <div className="flex items-center gap-2 flex-wrap">
+            <Link href="/topology" className={btn}>
+              <Network className="w-3.5 h-3.5" /> Topology
             </Link>
-            <Link href="/house" className="bg-neutral-800 hover:bg-neutral-700 border border-white/10 px-5 py-3 rounded-xl text-white font-semibold transition-all flex items-center gap-2 w-44 justify-center whitespace-nowrap">
-              <House className="w-5 h-5 text-neutral-400" /> House Layout
+            <Link href="/house" className={btn}>
+              <House className="w-3.5 h-3.5" /> House Layout
             </Link>
             <button
               onClick={() => setIsSettingsOpen(true)}
-              className="bg-neutral-800 hover:bg-neutral-700 border border-white/10 px-5 py-3 rounded-xl text-white font-semibold transition-all flex items-center gap-2 w-44 justify-center whitespace-nowrap"
+              className={btn}
             >
-              <Settings className="w-5 h-5 text-neutral-400" /> Settings
+              <Settings className="w-3.5 h-3.5" /> Settings
             </button>
           </div>
         </header>

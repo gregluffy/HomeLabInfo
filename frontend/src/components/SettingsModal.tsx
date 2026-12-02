@@ -3,6 +3,7 @@ import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X, Bell, Webhook, Save, Send, ShieldCheck, ChevronDown, Eye, EyeOff } from "lucide-react";
 import { apiFetch } from "@/lib/apiFetch";
+import { btn, btnPrimary } from "@/lib/ui";
 
 /** Read several settings; a missing or unreachable key reads as "". */
 async function loadSettingValues(keys: string[]): Promise<string[]> {
@@ -168,10 +169,10 @@ function SettingsForm({ onClose }: { onClose: () => void }) {
                   <button 
                     onClick={handleTestNotification}
                     disabled={testStatus === "loading" || !webhookUrl}
-                    className="w-full bg-white/5 hover:bg-white/10 border border-white/10 text-white px-4 py-2.5 rounded-lg text-sm font-medium transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                    className={`${btn} w-full`}
                   >
                     {testStatus === "loading" ? "Sending..." : testStatus === "success" ? "Sent!" : testStatus === "error" ? "Failed" : "Send Test"}
-                    {testStatus === "idle" && <Send className="w-4 h-4" />}
+                    {testStatus === "idle" && <Send className="w-3.5 h-3.5" />}
                   </button>
                </div>
             </div>
@@ -230,9 +231,9 @@ function SettingsForm({ onClose }: { onClose: () => void }) {
            <button 
              onClick={handleSave}
              disabled={isSaving || isLoading}
-             className="bg-indigo-600 hover:bg-indigo-500 text-white px-8 py-2.5 rounded-xl font-bold shadow-lg shadow-indigo-900/40 transition-all flex items-center gap-2 disabled:opacity-50"
+             className={btnPrimary}
            >
-             <Save className="w-4 h-4" />
+             <Save className="w-3.5 h-3.5" />
              {isSaving ? "Saving..." : "Save Configuration"}
            </button>
         </div>

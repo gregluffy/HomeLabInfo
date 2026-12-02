@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { X, Plus, Terminal, Copy, Check, Edit2 } from "lucide-react";
 import { apiFetch } from "@/lib/apiFetch";
 import type { AgentDetails, VmAgent } from "@/lib/types";
+import { btn, btnIcon, btnPrimary } from "@/lib/ui";
 
 interface AgentFormProps {
   onClose: () => void;
@@ -165,7 +166,7 @@ services:
                       <div className="flex-1 min-w-0 bg-black/60 border border-white/10 rounded-lg px-3 py-2 text-neutral-300 font-mono text-[10px] break-all selection:bg-indigo-500/50 flex items-center">
                         {agentData.publicKeyBase64}
                       </div>
-                      <button type="button" onClick={() => copyText(agentData.publicKeyBase64, setCopiedRaw)} className="bg-white/10 hover:bg-white/20 p-2 rounded-lg transition-colors text-white shrink-0">
+                      <button type="button" onClick={() => copyText(agentData.publicKeyBase64, setCopiedRaw)} className={`${btnIcon} shrink-0`}>
                           {copiedRaw ? <Check className="w-4 h-4 text-emerald-400"/> : <Copy className="w-4 h-4"/>}
                       </button>
                     </div>
@@ -173,7 +174,7 @@ services:
                 )}
                 
                 <div className="pt-4 flex justify-end">
-                  <button disabled={isLoading} type="submit" className="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2.5 rounded-lg font-semibold transition-colors disabled:opacity-50 flex items-center gap-2">
+                  <button disabled={isLoading} type="submit" className={btnPrimary}>
                     {isLoading ? "Saving..." : agentToEdit ? "Save Changes" : "Register Agent"}
                   </button>
                 </div>
@@ -195,8 +196,8 @@ services:
                    <div className="flex-1 min-w-0 bg-black/60 border border-white/10 rounded-lg px-4 py-3 text-neutral-300 font-mono text-xs break-all selection:bg-indigo-500/50">
                      {agentData.publicKeyBase64}
                    </div>
-                   <button type="button" onClick={() => copyText(agentData.publicKeyBase64, setCopiedRaw)} className="bg-white/10 hover:bg-white/20 px-4 py-2 rounded-lg transition-colors text-white shrink-0">
-                      {copiedRaw ? <Check className="w-5 h-5 text-emerald-400"/> : <Copy className="w-5 h-5"/>}
+                   <button type="button" onClick={() => copyText(agentData.publicKeyBase64, setCopiedRaw)} className={`${btn} shrink-0`}>
+                      {copiedRaw ? <><Check className="w-3.5 h-3.5 text-emerald-400"/> Copied</> : <><Copy className="w-3.5 h-3.5"/> Copy</>}
                    </button>
                  </div>
                </div>
@@ -206,7 +207,7 @@ services:
                
                <div className="relative group">
                  <div className="absolute top-3 right-3">
-                    <button onClick={copyToClipboard} className="bg-white/10 hover:bg-white/20 p-2 rounded-lg transition-colors text-white backdrop-blur-md">
+                    <button onClick={copyToClipboard} className={btnIcon}>
                       {copied ? <Check className="w-4 h-4 text-emerald-400"/> : <Copy className="w-4 h-4"/>}
                     </button>
                  </div>
@@ -216,7 +217,7 @@ services:
                </div>
                
                <div className="pt-4 flex justify-end">
-                  <button onClick={handleClose} className="bg-neutral-800 hover:bg-neutral-700 border border-white/10 text-white px-6 py-2 rounded-lg font-semibold transition-colors">
+                  <button onClick={handleClose} className={btn}>
                     Done
                   </button>
                 </div>

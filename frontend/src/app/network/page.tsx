@@ -3,9 +3,10 @@
 import { useEffect, useState, useMemo } from "react";
 import DeviceCard from "../../components/DeviceCard";
 import Link from 'next/link';
-import { Trash2, ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, Download, Home } from 'lucide-react';
+import { Trash2, ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, Download, Home, Loader2, Radar } from 'lucide-react';
 import { apiFetch } from "@/lib/apiFetch";
 import Logo from "@/components/Logo";
+import { btn, btnDanger, btnIcon, btnPrimary } from "@/lib/ui";
 
 interface NetworkDevice {
   id: number;
@@ -191,8 +192,8 @@ export default function NetworkDetails() {
       <main className="relative z-10 max-w-7xl mx-auto px-6 py-12">
         <header className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-10 gap-8">
           <div className="flex items-center gap-4 sm:gap-6">
-            <Link href="/" className="p-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl transition-colors text-neutral-400 hover:text-white group" title="Back to Dashboard">
-              <Home className="w-6 h-6 group-hover:scale-110 transition-transform" />
+            <Link href="/" className={btnIcon} title="Back to Dashboard">
+              <Home className="w-4 h-4" />
             </Link>
             <Logo className="w-12 h-12 sm:w-16 sm:h-16 hidden xs:block" />
             <div>
@@ -210,7 +211,7 @@ export default function NetworkDetails() {
               type="text"
               value={baseIp}
               onChange={(e) => setBaseIp(e.target.value)}
-              className="bg-black/30 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50 w-full sm:w-40 font-mono text-sm"
+              className="bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-white placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 w-full sm:w-44 font-mono text-xs"
               placeholder="192.168.1."
             />
             <div className="flex items-center gap-4 flex-1 justify-between sm:justify-start">
@@ -245,35 +246,25 @@ export default function NetworkDetails() {
                 <button
                   onClick={handleClear}
                   disabled={isScanning}
-                  className="bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20 font-semibold p-3 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed group/btn"
+                  className={btnDanger}
                   title="Clear All Devices"
                 >
-                  <Trash2 className="w-5 h-5 group-hover/btn:scale-110 transition-transform" />
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={handleExportJson}
                   disabled={devices.length === 0}
-                  className="bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 border border-purple-500/20 font-semibold p-3 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed group/btn"
+                  className={btn}
                   title="Export Topology to JSON"
                 >
-                  <Download className="w-5 h-5 group-hover/btn:scale-110 transition-transform" />
+                  <Download className="w-3.5 h-3.5" /> JSON
                 </button>
                 <button
                   onClick={handleScan}
                   disabled={isScanning}
-                  className="relative overflow-hidden group bg-white text-black font-semibold px-6 sm:px-8 py-3 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed hover:bg-neutral-200 flex-1 sm:flex-none"
+                  className={`${btnPrimary} flex-1 sm:flex-none`}
                 >
-                  <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/40 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
-                  {isScanning ? (
-                    <span className="flex items-center gap-2 justify-center">
-                      <svg className="animate-spin h-4 w-4 text-black" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                      <span className="hidden sm:inline">Scanning...</span>
-                      <span className="sm:hidden">...</span>
-                    </span>
-                  ) : "Run Scan"}
+                  {isScanning ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Scanning…</> : <><Radar className="w-3.5 h-3.5" /> Run Scan</>}
                 </button>
               </div>
             </div>

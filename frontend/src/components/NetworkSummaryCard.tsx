@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from 'next/link';
 import { Loader2, AlertTriangle, Network } from 'lucide-react';
 import { apiFetch } from "@/lib/apiFetch";
+import { btnPrimary } from "@/lib/ui";
 
 interface NetworkDevice {
   id: number;
@@ -194,11 +195,11 @@ export default function NetworkSummaryCard() {
             <button 
               onClick={handleScan}
               disabled={isScanning}
-              className="bg-white/10 hover:bg-white/20 text-white text-xs font-semibold px-4 py-1.5 rounded-lg transition-all disabled:opacity-50 min-w-[80px] flex items-center justify-center gap-2"
+              className={`${btnPrimary} min-w-[80px]`}
             >
               {isScanning ? (
                 <>
-                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   <span className="hidden xs:inline">Scanning</span>
                 </>
               ) : (

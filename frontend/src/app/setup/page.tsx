@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { getApiUrl, setToken, setUsername } from "@/lib/apiFetch";
 import Logo from "@/components/Logo";
+import { btnPrimary } from "@/lib/ui";
 
 export default function SetupPage() {
   const [username, setUsernameState] = useState("");
@@ -115,7 +116,7 @@ export default function SetupPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg transition-colors"
+            className={`${btnPrimary} w-full py-2.5`}
           >
             {loading ? "Creating account…" : "Create Account"}
           </button>
