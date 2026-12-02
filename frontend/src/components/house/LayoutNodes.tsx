@@ -5,19 +5,29 @@ import {
   Handle, Position, NodeResizer, BaseEdge, EdgeLabelRenderer, getSmoothStepPath,
   type NodeProps, type EdgeProps,
 } from '@xyflow/react';
-import { Link2 } from 'lucide-react';
+import { Link2, Box } from 'lucide-react';
 import {
   CABLES, EQUIPMENT_BY_KIND,
   type AgentInfo, type CableEdge, type EquipmentNode, type NoteNode, type ScannedDevice, type ZoneNode,
 } from '@/lib/houseLayout';
+import type { AgentStats } from '@/lib/types';
 
 // Live device/agent data is shared through context rather than stored on nodes,
 // so the saved/exported JSON never contains stale status snapshots.
+/** Result of the last reachability check of an agent (GET /agents/{id}/stats). */
+export interface AgentProbe {
+  ok: boolean;
+  stats: AgentStats | null;
+  checkedAt: number;
+}
+
 export interface LiveData {
   devices: Map<number, ScannedDevice>;
   agents: Map<number, AgentInfo>;
+  agentStatus: Map<number, AgentProbe>;
 }
-export const LiveDataContext = createContext<LiveData>({ devices: new Map(), agents: new Map() });
+export const EMPTY_LIVE: LiveData = { devices: new Map(), agents: new Map(), agentStatus: new Map() };
+export const LiveDataContext = createContext<LiveData>(EMPTY_LIVE);
 
 export function agentHost(agent: AgentInfo): string | null {
   try { return new URL(agent.endpointUrl).hostname; } catch { return null; }
@@ -35,8 +45,11 @@ export function useLinkedInfo(link: EquipmentNode['data']['link']) {
   const a = live.agents.get(link.id);
   if (!a) return { missing: true as const };
   const host = agentHost(a);
+  // Prefer the agent's own answer; fall back to the scanned device with the same IP until it has been checked.
+  const probe = live.agentStatus.get(a.id);
   const dev = [...live.devices.values()].find(d => d.ipAddress === host);
-  return { name: a.name, ip: host ?? '', online: dev ? dev.status === 'Online' : undefined };
+  const online = probe ? probe.ok : dev ? dev.status === 'Online' : undefined;
+  return { name: a.name, ip: host ?? '', online, containers: probe?.stats?.containers?.length };
 }
 
 const HANDLE_CLS = '!w-2.5 !h-2.5 !bg-neutral-400 !border-neutral-900 opacity-0 group-hover:opacity-100 transition-opacity';
@@ -53,22 +66,42 @@ function SideHandles() {
   );
 }
 
+function StatusPill({ state }: { state: 'online' | 'offline' | 'checking' | 'missing' }) {
+  const styles = {
+    online:   'text-emerald-300 bg-emerald-500/10 border-emerald-500/30',
+    offline:  'text-rose-300 bg-rose-500/10 border-rose-500/30',
+    checking: 'text-neutral-400 bg-white/5 border-white/10',
+    missing:  'text-amber-300 bg-amber-500/10 border-amber-500/30',
+  }[state];
+  const dot = { online: 'bg-emerald-400 shadow-[0_0_6px_#34d399]', offline: 'bg-rose-500', checking: 'bg-neutral-500 animate-pulse', missing: 'bg-amber-400' }[state];
+  return (
+    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wider shrink-0 ${styles}`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+      {state === 'checking' ? '…' : state}
+    </span>
+  );
+}
+
 export const EquipmentNodeView = memo(function EquipmentNodeView({ data, selected }: NodeProps<EquipmentNode>) {
   const spec = EQUIPMENT_BY_KIND[data.kind] ?? EQUIPMENT_BY_KIND.router;
   const Icon = spec.icon;
   const linked = useLinkedInfo(data.link);
 
-  let dot = 'bg-neutral-600';
-  let statusTitle = 'Not linked to a real device';
-  if (linked && 'missing' in linked) { dot = 'bg-amber-500'; statusTitle = 'Linked device no longer exists'; }
-  else if (linked?.online === true) { dot = 'bg-emerald-400 shadow-[0_0_6px_#34d399]'; statusTitle = 'Online'; }
-  else if (linked?.online === false) { dot = 'bg-rose-500'; statusTitle = 'Offline'; }
-  else if (linked) { dot = 'bg-sky-500'; statusTitle = 'Linked (status unknown)'; }
+  const state = !linked ? null
+    : 'missing' in linked ? 'missing'
+    : linked.online === true ? 'online'
+    : linked.online === false ? 'offline'
+    : 'checking';
+  const offline = state === 'offline';
 
   return (
     <div
-      className={`group relative bg-neutral-900/95 border-2 rounded-xl px-3 py-2.5 w-[180px] shadow-lg transition-shadow ${selected ? 'ring-2 ring-white/70' : ''}`}
-      style={{ borderColor: `${spec.color}cc`, boxShadow: `0 4px 20px ${spec.color}22` }}
+      className={`group relative bg-neutral-900/95 border-2 rounded-xl px-3 py-2.5 w-[190px] shadow-lg transition-all ${offline ? 'border-dashed opacity-75' : ''} ${selected ? 'ring-2 ring-white/70' : ''}`}
+      style={{
+        borderColor: offline ? '#f43f5ecc' : `${spec.color}cc`,
+        boxShadow: offline ? '0 4px 20px #f43f5e22' : `0 4px 20px ${spec.color}22`,
+      }}
+      title={linked && !('missing' in linked) ? 'Right-click for details' : undefined}
     >
       <SideHandles />
       <div className="flex items-center gap-2.5">
@@ -79,12 +112,19 @@ export const EquipmentNodeView = memo(function EquipmentNodeView({ data, selecte
           <div className="text-[13px] font-bold text-white truncate" title={data.label}>{data.label}</div>
           <div className="text-[10px] text-neutral-500 truncate" title={data.model || spec.label}>{data.model || spec.label}</div>
         </div>
-        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dot}`} title={statusTitle} />
       </div>
-      {linked && !('missing' in linked) && (
+      {state && linked && (
         <div className="mt-2 pt-2 border-t border-white/5 flex items-center gap-1.5 text-[10px] font-mono text-neutral-400">
           <Link2 className="w-3 h-3 shrink-0" />
-          <span className="truncate" title={linked.name}>{linked.ip || linked.name}</span>
+          <span className="truncate flex-1" title={'missing' in linked ? undefined : linked.name}>
+            {'missing' in linked ? 'removed' : linked.ip || linked.name}
+          </span>
+          {!('missing' in linked) && linked.containers != null && (
+            <span className="inline-flex items-center gap-0.5 text-cyan-300/80 shrink-0" title={`${linked.containers} containers`}>
+              <Box className="w-3 h-3" />{linked.containers}
+            </span>
+          )}
+          <StatusPill state={state} />
         </div>
       )}
     </div>

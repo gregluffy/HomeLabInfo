@@ -9,16 +9,19 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
-import { Save, Image as ImageIcon, FileJson, Upload, Plus, Trash2, PanelLeftOpen, Loader2 } from 'lucide-react';
+import { Save, Image as ImageIcon, FileJson, Upload, Plus, Trash2, PanelLeftOpen, Loader2, Info, Pencil } from 'lucide-react';
 import { apiFetch } from '@/lib/apiFetch';
 import {
   CABLES, EQUIPMENT_BY_KIND, EXPORT_FORMAT, EXPORT_VERSION,
-  floorStackTemplate, newId, parseLayout, serializeLayout, sortNodes,
-  type AgentInfo, type CableData, type CableEdge, type CableType, type LayoutNode, type ScannedDevice,
+  nextFloor, newId, parseLayout, serializeLayout, sortNodes,
+  type AgentInfo, type DeviceLink, type CableData, type CableEdge, type CableType, type LayoutNode, type ScannedDevice,
 } from '@/lib/houseLayout';
-import { LiveDataContext, agentHost, edgeTypes, nodeTypes, type LiveData } from './LayoutNodes';
+import { EMPTY_LIVE, LiveDataContext, agentHost, edgeTypes, nodeTypes, type LiveData } from './LayoutNodes';
+import DetailsModal from './DetailsModal';
+import type { AgentStats } from '@/lib/types';
 import Palette, { PALETTE_MIME, type PaletteItem } from './Palette';
-import Inspector from './Inspector';
+import Inspector, { QuickEditDialog } from './Inspector';
+import { btn, btnDanger, btnPrimary } from '@/lib/ui';
 
 interface DiagramSummary { id: number; name: string; updatedAt: string }
 
@@ -52,7 +55,7 @@ function Editor() {
   const [paletteOpen, setPaletteOpen] = useState(true);
   const [cable, setCable] = useState<CableType>('cat6');
   const [selection, setSelection] = useState<{ nodeId?: string; edgeId?: string }>({});
-  const [live, setLive] = useState<LiveData>({ devices: new Map(), agents: new Map() });
+  const [live, setLive] = useState<LiveData>(EMPTY_LIVE);
 
   const flash = useCallback((text: string, error = false) => {
     setMessage({ text, error });
@@ -60,14 +63,36 @@ function Editor() {
   }, []);
 
   // ── Live devices / agents ────────────────────────────────────────────────
+  const probing = useRef(new Set<number>());
   useEffect(() => {
     let cancelled = false;
+
+    // Each agent is checked on its own, so one slow/unreachable agent doesn't delay the others.
+    const probeAgent = (id: number) => {
+      if (probing.current.has(id)) return;
+      probing.current.add(id);
+      apiFetch(`/agents/${id}/stats`)
+        .then(async res => ({ ok: res.ok, stats: res.ok ? ((await res.json()) as AgentStats) : null }))
+        .catch(() => ({ ok: false, stats: null }))
+        .then(probe => {
+          probing.current.delete(id);
+          if (cancelled) return;
+          setLive(l => {
+            const agentStatus = new Map(l.agentStatus);
+            agentStatus.set(id, { ...probe, checkedAt: Date.now() });
+            return { ...l, agentStatus };
+          });
+        });
+    };
+
     const load = async () => {
       try {
         const [dRes, aRes] = await Promise.all([apiFetch('/scanner/devices'), apiFetch('/agents')]);
         const devices: ScannedDevice[] = dRes.ok ? await dRes.json() : [];
         const agents: AgentInfo[] = aRes.ok ? await aRes.json() : [];
-        if (!cancelled) setLive({ devices: new Map(devices.map(d => [d.id, d])), agents: new Map(agents.map(a => [a.id, a])) });
+        if (cancelled) return;
+        setLive(l => ({ ...l, devices: new Map(devices.map(d => [d.id, d])), agents: new Map(agents.map(a => [a.id, a])) }));
+        agents.forEach(a => probeAgent(a.id));
       } catch (err) { console.error('Failed to load live devices', err); }
     };
     load();
@@ -281,10 +306,12 @@ function Editor() {
     setDirty(true);
   }, [screenToFlowPosition, setNodes, zoneAt]);
 
-  const addFloorStack = () => {
+  const addFloor = () => {
     const r = wrapperRef.current?.getBoundingClientRect();
-    const origin = screenToFlowPosition({ x: (r?.left ?? 0) + 80, y: (r?.top ?? 0) + 60 });
-    setNodes(list => sortNodes([...list, ...floorStackTemplate(origin)]));
+    const fallback = screenToFlowPosition({ x: (r?.left ?? 0) + 80, y: (r?.top ?? 0) + 60 });
+    const floor = nextFloor(getNodes(), fallback);
+    setNodes(list => sortNodes([...list.map(n => ({ ...n, selected: false })), { ...floor, selected: true }]));
+    setSelection({ nodeId: floor.id });
     setDirty(true);
     setTimeout(() => fitView({ padding: 0.15, duration: 300 }), 50);
   };
@@ -319,11 +346,43 @@ function Editor() {
   }, [setEdges]);
 
   const { deleteElements } = useReactFlow();
-  const deleteSelected = () => {
-    if (selection.nodeId) deleteElements({ nodes: [{ id: selection.nodeId }] });
-    else if (selection.edgeId) deleteElements({ edges: [{ id: selection.edgeId }] });
+  const deleteTarget = (target: { nodeId?: string; edgeId?: string }) => {
+    if (target.nodeId) deleteElements({ nodes: [{ id: target.nodeId }] });
+    else if (target.edgeId) deleteElements({ edges: [{ id: target.edgeId }] });
     setSelection({});
+    setQuickEdit(null);
   };
+
+  // Double-click opens the same fields in a dialog, for quick edits without the side panel.
+  const [quickEdit, setQuickEdit] = useState<{ nodeId?: string; edgeId?: string } | null>(null);
+  const onNodeDoubleClick = useCallback((_: React.MouseEvent, node: Node) => setQuickEdit({ nodeId: node.id }), []);
+  const onEdgeDoubleClick = useCallback((_: React.MouseEvent, edge: Edge) => setQuickEdit({ edgeId: edge.id }), []);
+  const closeQuickEdit = useCallback(() => setQuickEdit(null), []);
+
+  // Right-click menu: details of the linked real device, quick edit, delete.
+  const [menu, setMenu] = useState<{ x: number; y: number; nodeId?: string; edgeId?: string } | null>(null);
+  const [details, setDetails] = useState<{ link: DeviceLink; title: string } | null>(null);
+  const onNodeContextMenu = useCallback((e: React.MouseEvent, node: Node) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, nodeId: node.id });
+  }, []);
+  const onEdgeContextMenu = useCallback((e: React.MouseEvent, edge: Edge) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, edgeId: edge.id });
+  }, []);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const closeDetails = useCallback(() => setDetails(null), []);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null); };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', closeMenu);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('resize', closeMenu); };
+  }, [menu, closeMenu]);
+  const menuNode = menu?.nodeId ? (nodes.find(n => n.id === menu.nodeId) as LayoutNode | undefined) ?? null : null;
+  const menuLink = menuNode?.type === 'equipment' ? menuNode.data.link : undefined;
+  const quickNode = quickEdit?.nodeId ? (nodes.find(n => n.id === quickEdit.nodeId) as LayoutNode | undefined) ?? null : null;
+  const quickEdge = quickEdit?.edgeId ? (edges.find(e => e.id === quickEdit.edgeId) as CableEdge | undefined) ?? null : null;
 
   const selectedNode = useMemo(() => (selection.nodeId ? (nodes.find(n => n.id === selection.nodeId) as LayoutNode | undefined) ?? null : null), [nodes, selection.nodeId]);
   const selectedEdge = useMemo(() => (selection.edgeId ? (edges.find(e => e.id === selection.edgeId) as CableEdge | undefined) ?? null : null), [edges, selection.edgeId]);
@@ -407,7 +466,6 @@ function Editor() {
   };
 
   // ── Render ───────────────────────────────────────────────────────────────
-  const btn = 'px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors border border-white/10 bg-white/5 hover:bg-white/10 text-neutral-200';
 
   return (
     <LiveDataContext.Provider value={live}>
@@ -431,9 +489,9 @@ function Editor() {
             title="Layout name"
           />
           <button onClick={newDiagram} className={btn} title="Start a new empty layout"><Plus className="w-3.5 h-3.5" /> New</button>
-          <button onClick={deleteDiagram} className={`${btn} hover:!bg-rose-500/20 hover:!text-rose-300`} title="Delete this layout"><Trash2 className="w-3.5 h-3.5" /></button>
+          <button onClick={deleteDiagram} className={`${btnDanger} !px-2`} title="Delete this layout"><Trash2 className="w-3.5 h-3.5" /></button>
           <div className="w-px h-6 bg-white/10 mx-1" />
-          <button onClick={save} disabled={saving} className="px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white shadow-lg shadow-indigo-500/20">
+          <button onClick={save} disabled={saving} className={btnPrimary}>
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Save{dirty ? ' *' : ''}
           </button>
           <button onClick={exportPng} className={btn}><ImageIcon className="w-3.5 h-3.5" /> PNG</button>
@@ -448,7 +506,7 @@ function Editor() {
 
         <div className="flex flex-1 min-h-0">
           {paletteOpen && (
-            <Palette onAdd={item => addItem(item)} onAddFloorStack={addFloorStack} cable={cable} onCableChange={setCable} onClose={() => setPaletteOpen(false)} />
+            <Palette onAdd={item => addItem(item)} onAddFloor={addFloor} cable={cable} onCableChange={setCable} onClose={() => setPaletteOpen(false)} />
           )}
 
           <div ref={wrapperRef} className="flex-1 relative min-w-0" onDragOver={onDragOver} onDrop={onDrop}>
@@ -471,6 +529,13 @@ function Editor() {
                 onEdgesChange={onEdgesChange}
                 onConnect={onConnect}
                 onNodeDragStop={onNodeDragStop}
+                onNodeDoubleClick={onNodeDoubleClick}
+                onEdgeDoubleClick={onEdgeDoubleClick}
+                onNodeContextMenu={onNodeContextMenu}
+                onEdgeContextMenu={onEdgeContextMenu}
+                onPaneClick={closeMenu}
+                onMoveStart={closeMenu}
+                zoomOnDoubleClick={false}
                 onBeforeDelete={onBeforeDelete}
                 onSelectionChange={onSelectionChange}
                 isValidConnection={isValidConnection}
@@ -493,7 +558,7 @@ function Editor() {
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     <div className="text-center text-neutral-500 max-w-sm">
                       <p className="font-bold text-neutral-300 mb-2">Draw your house network</p>
-                      <p className="text-sm">Start with <span className="text-amber-300">Add floor stack</span> in the drawer, then drag in your dish, routers, switches and access points and connect them with cables.</p>
+                      <p className="text-sm">Start with <span className="text-amber-300">Add floor</span> in the drawer (once per floor), then drag in your dish, routers, switches and access points and connect them with cables.</p>
                     </div>
                   </div>
                 )}
@@ -506,11 +571,57 @@ function Editor() {
             edge={selectedEdge}
             onNodeData={updateNodeData}
             onEdgeData={updateEdgeData}
-            onDelete={deleteSelected}
+            onDelete={() => deleteTarget(selection)}
             onClose={() => { setSelection({}); setNodes(l => l.map(n => (n.selected ? { ...n, selected: false } : n))); setEdges(l => l.map(e => (e.selected ? { ...e, selected: false } : e))); }}
           />
         </div>
       </div>
+
+      {menu && (
+        <>
+          {/* Click-away layer; right-clicking it also just closes the menu. */}
+          <div className="fixed inset-0 z-[90]" onMouseDown={closeMenu} onContextMenu={e => { e.preventDefault(); closeMenu(); }} />
+          <div
+            className="fixed z-[91] min-w-[190px] py-1 rounded-xl border border-white/10 bg-neutral-900/95 backdrop-blur shadow-2xl text-sm"
+            style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.min(menu.y, window.innerHeight - 140) }}
+            role="menu"
+          >
+            {menu.nodeId && menuNode?.type === 'equipment' && (
+              <button
+                role="menuitem"
+                disabled={!menuLink}
+                onClick={() => { if (menuLink) setDetails({ link: menuLink, title: menuNode.data.label }); closeMenu(); }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-200 hover:bg-white/5 disabled:text-neutral-600 disabled:hover:bg-transparent"
+                title={menuLink ? undefined : 'Link this component to a real device first'}
+              >
+                <Info className="w-3.5 h-3.5" /> Details{!menuLink && <span className="ml-auto text-[10px]">not linked</span>}
+              </button>
+            )}
+            <button role="menuitem" onClick={() => { setQuickEdit(menu.nodeId ? { nodeId: menu.nodeId } : { edgeId: menu.edgeId }); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-200 hover:bg-white/5">
+              <Pencil className="w-3.5 h-3.5" /> Edit
+            </button>
+            <div className="my-1 border-t border-white/5" />
+            <button role="menuitem" onClick={() => { deleteTarget(menu); closeMenu(); }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-left text-rose-400 hover:bg-rose-500/10">
+              <Trash2 className="w-3.5 h-3.5" /> Delete
+            </button>
+          </div>
+        </>
+      )}
+
+      {details && <DetailsModal link={details.link} title={details.title} onClose={closeDetails} />}
+
+      {quickEdit && (
+        <QuickEditDialog
+          node={quickNode}
+          edge={quickEdge}
+          onNodeData={updateNodeData}
+          onEdgeData={updateEdgeData}
+          onDelete={() => deleteTarget(quickEdit)}
+          onClose={closeQuickEdit}
+        />
+      )}
     </LiveDataContext.Provider>
   );
 }

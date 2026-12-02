@@ -113,13 +113,19 @@ The **House Layout** page (dashboard → **House Layout**) is a hand-drawn map o
 
 ### 4b.1 Drawing
 - **Components drawer (left):** drag a component (satellite dish, modem, router, switch, access point, server, NAS, TV, camera…) onto the canvas, or click it to drop it in the middle of the view. Hide or show the drawer with the panel icon.
-- **Floors & rooms:** **Add floor stack** creates *Roof → Attic → Floor 2 → Floor 1*. Add more with **Floor / Room**, rename and recolor them in the inspector, and resize them by their corners when selected. A component dropped inside a floor belongs to it and moves with it. Deleting a floor keeps its components.
+- **Floors & rooms:** **Add floor** adds one floor on top of the existing ones (*Ground Floor*, then *Floor 1*, *Floor 2*…); rename it to Basement, Attic, Roof or whatever fits your home. **Room / Area** adds a free-form area. Rename and recolor them in the inspector, and resize them by their corners when selected. A component dropped inside a floor belongs to it and moves with it. Deleting a floor keeps its components.
 - **Cables:** hover a component to show its four connection dots and drag from one to another. The cable takes the type picked under **New cable type** (Cat5e/6/6a, fiber, coax, dish cable, Wi-Fi, USB, power). Click a cable to change its type or add a label such as "15m through the wall".
 - **Notes:** add sticky notes for anything else.
-- **Delete:** select an item and press `Delete`/`Backspace`, or use the inspector's delete button.
+- **Editing:** click an item to edit it in the side panel, or double-click it for a quick-edit dialog with the same fields (`Enter` or `Esc` closes it).
+- **Delete:** select an item and press `Delete`/`Backspace`, or use the delete button in the side panel or dialog.
 
 ### 4b.2 Linking to real devices
-Select a component and choose a scanned device or VM agent under **Real device**. The component then shows the live IP and a status dot (green online, red offline, amber if the linked device was removed). Components still carrying their generic name take the device's name when linked.
+Select a component and choose a scanned device or VM agent under **Real device**. Type to search by name, IP or MAC address, then pick with the mouse or the arrow keys and `Enter`. The component then shows the live IP and a status badge: **ONLINE**, **OFFLINE** (the card also turns red and dashed) or **REMOVED** if the linked device no longer exists.
+
+- Devices take their status from the network scanner.
+- VM agents are checked directly every 30 seconds: an agent is online when it answers. Agent-linked components also show how many Docker containers they run.
+
+**Details:** right-click a linked component and choose **Details**. For a VM agent you get CPU, RAM and disk usage plus the list of Docker containers it runs (running first, with a filter for long lists and a **Refresh** button). For a scanned device you get its status, IP, MAC and last-seen time, plus the containers too if an agent runs on that device's IP. The right-click menu also has **Edit** and **Delete**. Components still carrying their generic name take the device's name when linked.
 
 ### 4b.3 Saving, exporting & importing
 - **Save** (or `Ctrl+S`) stores the layout on the server. The button shows `*` when there are unsaved changes. You can keep several layouts: switch between them in the dropdown, and use **New** / the trash button to create or delete one.

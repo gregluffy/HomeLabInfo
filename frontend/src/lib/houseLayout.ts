@@ -83,7 +83,8 @@ export type EquipmentData = {
   link?: DeviceLink;
 };
 
-export type ZoneData = { label: string; color: string };
+/** `floor` marks zones created with "Add floor" (used for stacking/numbering); rooms leave it unset. */
+export type ZoneData = { label: string; color: string; floor?: boolean };
 export type NoteData = { text: string };
 export type CableData = { cable: CableType; label?: string };
 
@@ -101,6 +102,7 @@ export interface ScannedDevice {
   hostName: string;
   macAddress: string;
   status: string;
+  lastSeen?: string;
 }
 
 export interface AgentInfo {
@@ -207,21 +209,31 @@ export function parseLayout(raw: unknown): LayoutDocument {
 export const newId = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
-/** Roof → attic → floors, stacked top to bottom, like the house itself. */
-export function floorStackTemplate(origin = { x: 0, y: 0 }): ZoneNode[] {
-  const floors: [string, number][] = [['Roof', 180], ['Attic', 260], ['Floor 2', 260], ['Floor 1', 260]];
-  const W = 1000, GAP = 40;
-  let y = origin.y;
-  return floors.map(([label, height], i) => {
-    const zone: ZoneNode = {
-      id: newId('zone'),
-      type: 'zone',
-      position: { x: origin.x, y },
-      width: W,
-      height,
-      data: { label, color: ZONE_COLORS[i % ZONE_COLORS.length] },
-    };
-    y += height + GAP;
-    return zone;
-  });
+export const FLOOR_WIDTH = 1000;
+export const FLOOR_HEIGHT = 260;
+const FLOOR_GAP = 40;
+
+/**
+ * One new floor, stacked on top of the existing floors the way a house is built:
+ * the first is "Ground Floor", then "Floor 1", "Floor 2"... Rename it to anything
+ * (Basement, Attic, Roof) afterwards. `fallback` places the first floor when none exist.
+ */
+export function nextFloor(nodes: { type?: string; position: { x: number; y: number }; data: unknown }[], fallback: { x: number; y: number }): ZoneNode {
+  const zones = nodes.filter(n => n.type === 'zone');
+  const flagged = zones.filter(n => (n.data as ZoneData).floor);
+  // Layouts drawn before floors were flagged: treat every area as a floor.
+  const floors = flagged.length ? flagged : zones;
+  const top = floors.reduce<(typeof floors)[number] | null>((t, n) => (!t || n.position.y < t.position.y ? n : t), null);
+  return {
+    id: newId('zone'),
+    type: 'zone',
+    position: top ? { x: top.position.x, y: top.position.y - FLOOR_HEIGHT - FLOOR_GAP } : fallback,
+    width: FLOOR_WIDTH,
+    height: FLOOR_HEIGHT,
+    data: {
+      label: floors.length === 0 ? 'Ground Floor' : `Floor ${floors.length}`,
+      color: ZONE_COLORS[floors.length % ZONE_COLORS.length],
+      floor: true,
+    },
+  };
 }

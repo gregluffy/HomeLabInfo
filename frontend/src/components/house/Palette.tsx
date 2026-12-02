@@ -15,7 +15,7 @@ export const PALETTE_MIME = 'application/x-homelab-layout-item';
 
 interface Props {
   onAdd: (item: PaletteItem) => void;
-  onAddFloorStack: () => void;
+  onAddFloor: () => void;
   cable: CableType;
   onCableChange: (c: CableType) => void;
   onClose: () => void;
@@ -39,7 +39,7 @@ function DraggableItem({ item, onAdd, children, title }: { item: PaletteItem; on
   );
 }
 
-export default function Palette({ onAdd, onAddFloorStack, cable, onCableChange, onClose }: Props) {
+export default function Palette({ onAdd, onAddFloor, cable, onCableChange, onClose }: Props) {
   return (
     <aside className="w-64 shrink-0 h-full overflow-y-auto border-r border-white/10 bg-neutral-950/95 backdrop-blur p-4 flex flex-col gap-5">
       <div className="flex items-center justify-between">
@@ -54,14 +54,14 @@ export default function Palette({ onAdd, onAddFloorStack, cable, onCableChange, 
         <div className="flex flex-col gap-1.5">
           <button
             type="button"
-            onClick={onAddFloorStack}
+            onClick={onAddFloor}
             className="flex items-center gap-2 w-full px-2.5 py-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-left text-xs font-semibold text-amber-200 transition-colors"
-            title="Adds Roof, Attic, Floor 2 and Floor 1 stacked like the house"
+            title="Adds one floor on top of the existing ones. Rename it to Basement, Attic, Roof…"
           >
-            <Layers className="w-4 h-4" /> Add floor stack
+            <Layers className="w-4 h-4" /> Add floor
           </button>
-          <DraggableItem item={{ type: 'zone' }} onAdd={onAdd} title="Floor / room">
-            <Square className="w-4 h-4 text-neutral-400" /> Floor / Room
+          <DraggableItem item={{ type: 'zone' }} onAdd={onAdd} title="Room / area">
+            <Square className="w-4 h-4 text-neutral-400" /> Room / Area
           </DraggableItem>
           <DraggableItem item={{ type: 'note' }} onAdd={onAdd} title="Note">
             <StickyNote className="w-4 h-4 text-yellow-300" /> Note
