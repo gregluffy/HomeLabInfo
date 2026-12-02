@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Network, Settings } from 'lucide-react';
 import { useState } from 'react';
 import SettingsModal from "../components/SettingsModal";
+import Logo from "@/components/Logo";
 
 export default function Dashboard() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -21,7 +22,7 @@ export default function Dashboard() {
       <main className="relative z-10 max-w-7xl mx-auto px-6 py-12">
         <header className="mb-12 flex justify-between items-center flex-wrap gap-8">
           <div className="flex items-center gap-4 sm:gap-6">
-            <img src="/logo.svg" alt="HomeLab Logo" className="w-12 h-12 sm:w-16 sm:h-16 drop-shadow-[0_0_15px_rgba(96,165,250,0.6)]" />
+            <Logo className="w-12 h-12 sm:w-16 sm:h-16" />
             <div>
               <h1 className="text-3xl sm:text-5xl font-black tracking-tight bg-gradient-to-br from-white via-neutral-200 to-neutral-500 bg-clip-text text-transparent mb-1 sm:mb-2">
                 Homelabinfo

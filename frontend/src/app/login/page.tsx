@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { getApiUrl, setToken, setUsername } from "@/lib/apiFetch";
+import Logo from "@/components/Logo";
 
 export default function LoginPage() {
   const [username, setUsernameState] = useState("");
@@ -44,7 +45,7 @@ export default function LoginPage() {
 
       <div className="relative w-full max-w-sm mx-4">
         <div className="flex flex-col items-center mb-8">
-          <img src="/logo.svg" alt="HomeLab Logo" className="w-14 h-14 drop-shadow-[0_0_15px_rgba(96,165,250,0.6)] mb-4" />
+          <Logo className="w-14 h-14 mb-4" />
           <h1 className="text-2xl font-black tracking-tight bg-gradient-to-br from-white via-neutral-200 to-neutral-500 bg-clip-text text-transparent">
             HomeLabInfo
           </h1>

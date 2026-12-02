@@ -3,22 +3,25 @@ import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X, Plus, Terminal, Copy, Check, Edit2 } from "lucide-react";
 import { apiFetch } from "@/lib/apiFetch";
+import type { AgentDetails, VmAgent } from "@/lib/types";
 
-export default function AddAgentModal({ 
-  isOpen, 
-  onClose, 
-  onAdded,
-  agentToEdit
-}: { 
-  isOpen: boolean, 
-  onClose: () => void, 
-  onAdded: () => void,
-  agentToEdit?: any 
-}) {
-  const [name, setName] = useState("");
-  const [endpointUrl, setEndpointUrl] = useState("http://192.168.1.50:8080");
+interface AgentFormProps {
+  onClose: () => void;
+  onAdded: () => void;
+  agentToEdit?: VmAgent | null;
+}
+
+export default function AddAgentModal({ isOpen, ...props }: AgentFormProps & { isOpen: boolean }) {
+  // Mount the form only while open, keyed by agent, so each opening starts from that agent's values.
+  if (!isOpen) return null;
+  return <AgentForm key={props.agentToEdit?.id ?? "new"} {...props} />;
+}
+
+function AgentForm({ onClose, onAdded, agentToEdit }: AgentFormProps) {
+  const [name, setName] = useState(agentToEdit?.name || "");
+  const [endpointUrl, setEndpointUrl] = useState(agentToEdit ? agentToEdit.endpointUrl || "" : "http://192.168.1.50:8080");
   const [isLoading, setIsLoading] = useState(false);
-  const [agentData, setAgentData] = useState<any>(null);
+  const [agentData, setAgentData] = useState<AgentDetails | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedRaw, setCopiedRaw] = useState(false);
 
@@ -52,23 +55,14 @@ export default function AddAgentModal({
     });
   };
 
+  // When editing, fetch the full agent (including its public key) so it can be shown again.
   useEffect(() => {
-    if (isOpen) {
-      if (agentToEdit) {
-        setName(agentToEdit.name || "");
-        setEndpointUrl(agentToEdit.endpointUrl || "");
-        // Fetch full agent data including the public key so they can see it again
-        apiFetch(`/agents/${agentToEdit.id}`)
-          .then(res => res.json())
-          .then(data => setAgentData(data))
-          .catch(console.error);
-      } else {
-        setName("");
-        setEndpointUrl("http://192.168.1.50:8080");
-        setAgentData(null);
-      }
-    }
-  }, [isOpen, agentToEdit]);
+    if (!agentToEdit) return;
+    apiFetch(`/agents/${agentToEdit.id}`)
+      .then(res => res.json())
+      .then((data: AgentDetails) => setAgentData(data))
+      .catch(console.error);
+  }, [agentToEdit]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,7 +129,7 @@ services:
     copyText(codeSnippet, setCopied);
   };
 
-  if (!isOpen || typeof document === 'undefined') return null;
+  if (typeof document === 'undefined') return null;
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
@@ -196,7 +190,7 @@ services:
                
                <div className="mb-6 mt-6">
                  <h3 className="text-white font-semibold mb-2 flex items-center gap-2">Agent Public Key</h3>
-                 <p className="text-sm text-neutral-400 mb-2">Copy this key directly to your agent's appsettings.json or HUB_PUBLIC_KEY environment variable.</p>
+                 <p className="text-sm text-neutral-400 mb-2">Copy this key directly to your agent&apos;s appsettings.json or HUB_PUBLIC_KEY environment variable.</p>
                  <div className="flex gap-2">
                    <div className="flex-1 min-w-0 bg-black/60 border border-white/10 rounded-lg px-4 py-3 text-neutral-300 font-mono text-xs break-all selection:bg-indigo-500/50">
                      {agentData.publicKeyBase64}

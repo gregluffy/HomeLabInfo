@@ -5,6 +5,7 @@ import DeviceCard from "../../components/DeviceCard";
 import Link from 'next/link';
 import { Trash2, ArrowUpDown, ArrowUp, ArrowDown, AlertTriangle, Download, Home } from 'lucide-react';
 import { apiFetch } from "@/lib/apiFetch";
+import Logo from "@/components/Logo";
 
 interface NetworkDevice {
   id: number;
@@ -25,6 +26,18 @@ function compareIp(a: string, b: string): number {
   return a1 - b1 || a2 - b2 || a3 - b3 || a4 - b4;
 }
 
+async function loadDevices(): Promise<NetworkDevice[] | null> {
+  try {
+    const res = await apiFetch("/scanner/devices");
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data) ? data : null;
+  } catch (err) {
+    console.error("Failed to fetch devices", err);
+    return null;
+  }
+}
+
 export default function NetworkDetails() {
   const [devices, setDevices] = useState<NetworkDevice[]>([]);
   const [isScanning, setIsScanning] = useState(false);
@@ -35,19 +48,10 @@ export default function NetworkDetails() {
   const [sortField, setSortField] = useState<SortField>('ip');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
-  const fetchDevices = async () => {
-    try {
-      const res = await apiFetch("/scanner/devices");
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data)) setDevices(data);
-    } catch (err) {
-      console.error("Failed to fetch devices", err);
-    }
-  };
+  const fetchDevices = () => loadDevices().then(d => { if (d) setDevices(d); });
 
   useEffect(() => {
-    fetchDevices();
+    loadDevices().then(d => { if (d) setDevices(d); });
     (async () => {
       try {
         const res = await apiFetch("/settings/BaseIpPrefix");
@@ -190,7 +194,7 @@ export default function NetworkDetails() {
             <Link href="/" className="p-3 bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl transition-colors text-neutral-400 hover:text-white group" title="Back to Dashboard">
               <Home className="w-6 h-6 group-hover:scale-110 transition-transform" />
             </Link>
-            <img src="/logo.svg" alt="HomeLab Logo" className="w-12 h-12 sm:w-16 sm:h-16 drop-shadow-[0_0_15px_rgba(96,165,250,0.6)] hidden xs:block" />
+            <Logo className="w-12 h-12 sm:w-16 sm:h-16 hidden xs:block" />
             <div>
               <h1 className="text-3xl sm:text-5xl font-black tracking-tight bg-gradient-to-br from-white via-neutral-200 to-neutral-500 bg-clip-text text-transparent mb-1 sm:mb-2">
                 Homelab Topology

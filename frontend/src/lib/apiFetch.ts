@@ -36,7 +36,8 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
 
   if (res.status === 401 && typeof window !== 'undefined') {
     clearToken();
-    window.location.href = '/login';
+    // Outside React there is no router; a full page load to the login page also drops stale client state.
+    window.location.assign(new URL('/login', window.location.origin).href);
   }
 
   return res;

@@ -12,6 +12,18 @@ interface NetworkDevice {
   status: string;
 }
 
+async function loadDevices(): Promise<NetworkDevice[] | null> {
+  try {
+    const res = await apiFetch("/scanner/devices");
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data) ? data : null;
+  } catch (err) {
+    console.error("Failed to fetch devices", err);
+    return null;
+  }
+}
+
 export default function NetworkSummaryCard() {
   const [devices, setDevices] = useState<NetworkDevice[]>([]);
   const [isScanning, setIsScanning] = useState(false);
@@ -20,19 +32,10 @@ export default function NetworkSummaryCard() {
   const [isPolling, setIsPolling] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
 
-  const fetchDevices = async () => {
-    try {
-      const res = await apiFetch("/scanner/devices");
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data)) setDevices(data);
-    } catch (err) {
-      console.error("Failed to fetch devices", err);
-    }
-  };
+  const fetchDevices = () => loadDevices().then(d => { if (d) setDevices(d); });
 
   useEffect(() => {
-    fetchDevices();
+    loadDevices().then(d => { if (d) setDevices(d); });
 
     (async () => {
       try {

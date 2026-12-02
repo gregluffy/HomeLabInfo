@@ -5,6 +5,7 @@ import { Server, Activity, HardDrive, Box, Plus, Trash2, Edit2, X, Tag, Gauge, D
 import AddAgentModal from "./AddAgentModal";
 import { semverGt, fetchLatestRelease, GITHUB_REPO_URL } from "../lib/versionUtils";
 import { apiFetch } from "@/lib/apiFetch";
+import type { AgentStats, DockerContainer, VmAgent } from "@/lib/types";
 
 // ─── Version status helpers ───────────────────────────────────────────────────
 
@@ -48,9 +49,9 @@ function VersionBadge({ agentVersion, latestTag }: { agentVersion: string | null
 // ─── Main Card ────────────────────────────────────────────────────────────────
 
 export default function AppsSummaryCard() {
-  const [agents, setAgents] = useState<any[]>([]);
+  const [agents, setAgents] = useState<VmAgent[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [agentToEdit, setAgentToEdit] = useState<any>(null);
+  const [agentToEdit, setAgentToEdit] = useState<VmAgent | null>(null);
   const [refreshInterval, setRefreshInterval] = useState<number | null>(5000);
   const [latestTag, setLatestTag] = useState<string | null>(null);
 
@@ -153,13 +154,13 @@ function VmAgentDetails({
   refreshIntervalMs,
   latestTag,
 }: {
-  agent: any;
+  agent: VmAgent;
   onEdit: () => void;
   onDelete: () => void;
   refreshIntervalMs: number | null;
   latestTag: string | null;
 }) {
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<AgentStats | null>(null);
   const [error, setError] = useState<boolean>(false);
   const [showContainers, setShowContainers] = useState(false);
   const [agentVersion, setAgentVersion] = useState<string | null>(null);
@@ -190,8 +191,6 @@ function VmAgentDetails({
       return () => clearInterval(id);
     }
   }, [agent.id, refreshIntervalMs]);
-
-  const versionStatus = getVersionStatus(agentVersion, latestTag);
 
   return (
     <div className="bg-white/5 border border-white/10 p-5 rounded-2xl hover:bg-white/10 transition-colors flex flex-col group/card relative">
@@ -268,7 +267,7 @@ function VmAgentDetails({
                <span className="opacity-0 group-hover/clist:opacity-100 transition-opacity text-[10px] text-indigo-400">View All &rarr;</span>
             </span>
             <div className="flex flex-wrap gap-1.5 text-white/80">
-              {stats.containers?.slice(0, 9).map((c: any) => (
+              {stats.containers?.slice(0, 9).map((c) => (
                 <span key={c.id} title={c.name} className="text-xs px-2 py-1 bg-indigo-500/10 border border-indigo-500/20 rounded-md truncate max-w-[120px]">
                   {c.name}
                 </span>
@@ -310,7 +309,7 @@ function ContainersModal({
   isOpen: boolean;
   onClose: () => void;
   agentName: string;
-  containers: any[];
+  containers: DockerContainer[];
   agentVersion: string | null;
   latestTag: string | null;
 }) {

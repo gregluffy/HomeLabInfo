@@ -27,8 +27,20 @@ import '@xyflow/react/dist/style.css';
 import { Server, Router, Download, X, Save, Trash2, Box, Network } from 'lucide-react';
 import { toPng } from 'html-to-image';
 import { apiFetch } from '@/lib/apiFetch';
+import type { DockerContainer, HostMetrics, NetworkDevice, VmAgent } from '@/lib/types';
 
 // Custom Node types
+type VmNodeData = { label: string; rawAgent?: VmAgent; memUsed: number | null; memTotal: number | null; diskUsed: number | null; diskTotal: number | null };
+type DeviceNodeData = { label: string; ip: string; status: string; rawDevice?: NetworkDevice };
+type ContainerNodeData = { label: string; image: string; state: string; statusText: string };
+type SubnetNodeData = { label: string; cidr: string; deviceCount: number };
+type GraphNodeData = Partial<VmNodeData & DeviceNodeData & ContainerNodeData & SubnetNodeData>;
+
+/** The agent's stats payload; older agents may serialize PascalCase keys. */
+type RawHost = Partial<HostMetrics> & Partial<Record<'MemoryUsedMB' | 'MemoryTotalMB' | 'DiskUsedGB' | 'DiskTotalGB', number>>;
+type RawStats = { host?: RawHost; Host?: RawHost; containers?: DockerContainer[] };
+type HostSummary = { memoryUsedMB: number; memoryTotalMB: number; diskUsedGB: number; diskTotalGB: number };
+
 function MetricBar({ label, used, total, unit, decimals = 0 }: { label: string; used: number; total: number; unit: string; decimals?: number }) {
   if (!total) return null;
   const pct = Math.min(100, Math.round((used / total) * 100));
@@ -47,7 +59,7 @@ function MetricBar({ label, used, total, unit, decimals = 0 }: { label: string; 
   );
 }
 
-function VmNode({ data }: { data: any }) {
+function VmNode({ data }: { data: VmNodeData }) {
   const hasMetrics = data.memTotal != null && data.memTotal > 0;
   return (
     <div className="bg-neutral-900 border-[3px] border-indigo-500/80 p-5 rounded-2xl shadow-lg shadow-indigo-900/30 w-[240px]">
@@ -64,8 +76,8 @@ function VmNode({ data }: { data: any }) {
       </div>
       {hasMetrics && (
         <div className="border-t border-indigo-500/20 pt-3 space-y-2">
-          <MetricBar label="RAM" used={data.memUsed / 1024} total={data.memTotal / 1024} unit="GB" decimals={1} />
-          <MetricBar label="DISK" used={data.diskUsed} total={data.diskTotal} unit="GB" decimals={1} />
+          <MetricBar label="RAM" used={(data.memUsed ?? 0) / 1024} total={(data.memTotal ?? 0) / 1024} unit="GB" decimals={1} />
+          <MetricBar label="DISK" used={data.diskUsed ?? 0} total={data.diskTotal ?? 0} unit="GB" decimals={1} />
         </div>
       )}
       <Handle type="source" position={Position.Bottom} className="!bg-indigo-500 !w-3 !h-3" />
@@ -73,7 +85,7 @@ function VmNode({ data }: { data: any }) {
   );
 }
 
-function DeviceNode({ data }: { data: any }) {
+function DeviceNode({ data }: { data: DeviceNodeData }) {
   const isOffline = data.status === 'Offline';
   
   return (
@@ -97,7 +109,7 @@ function DeviceNode({ data }: { data: any }) {
   );
 }
 
-function ContainerNode({ data }: { data: any }) {
+function ContainerNode({ data }: { data: ContainerNodeData }) {
   const isRunning = data.state === 'running';
 
   return (
@@ -126,7 +138,7 @@ function ContainerNode({ data }: { data: any }) {
   );
 }
 
-function SubnetNode({ data }: { data: any }) {
+function SubnetNode({ data }: { data: SubnetNodeData }) {
   return (
     <div className="bg-neutral-900 border-[3px] border-violet-500/80 p-4 rounded-2xl shadow-lg shadow-violet-900/30 w-[210px]">
       <Handle type="target" position={Position.Top} className="!bg-violet-500 !w-3 !h-3" />
@@ -237,8 +249,8 @@ function InnerGraph() {
         apiFetch("/agents").catch((e) => { console.error("Agent fetch error", e); return null; })
       ]);
 
-      let devices: any[] = [];
-      let agents: any[] = [];
+      let devices: NetworkDevice[] = [];
+      let agents: VmAgent[] = [];
 
       if (devicesRes && devicesRes.ok) {
         try { devices = await devicesRes.json(); } catch(e) { console.error("Device JSON error", e); }
@@ -249,16 +261,16 @@ function InnerGraph() {
 
       // ── Determine subnets ──────────────────────────────────────────────────
       const filteredDevices = Array.isArray(devices)
-        ? devices.filter((d: any) => d.ipAddress !== activeRouterIp)
+        ? devices.filter((d) => d.ipAddress !== activeRouterIp)
         : [];
 
       // Devices without a parseable IP yet (e.g. just discovered via a DHCP
       // DISCOVER that carried no address) hang directly off the router;
       // grouping them would create a bogus "" subnet.
-      const hasParseableIp = (d: any) => /^\d{1,3}(\.\d{1,3}){3}$/.test(d.ipAddress ?? '');
+      const hasParseableIp = (d: NetworkDevice) => /^\d{1,3}(\.\d{1,3}){3}$/.test(d.ipAddress ?? '');
 
       // Group by first 3 octets: "192.168.1"
-      const subnetMap = new Map<string, any[]>();
+      const subnetMap = new Map<string, NetworkDevice[]>();
       for (const d of filteredDevices) {
         if (!hasParseableIp(d)) continue;
         const prefix = d.ipAddress.split('.').slice(0, 3).join('.');
@@ -329,13 +341,13 @@ function InnerGraph() {
       // ── Add device nodes ──────────────────────────────────────────────────
       if (Array.isArray(devices)) {
         let orphanIndex = 0;
-        filteredDevices.forEach((d: any, index: number) => {
+        filteredDevices.forEach((d, index) => {
           const id = `dev-${d.id}`;
           const orphan = !hasParseableIp(d);
           const prefix = orphan ? '' : d.ipAddress.split('.').slice(0, 3).join('.');
           const subnetId = `subnet-${prefix}`;
           const subnetDevices = subnetMap.get(prefix) ?? [];
-          const subnetIndex = subnetDevices.findIndex((sd: any) => sd.id === d.id);
+          const subnetIndex = subnetDevices.findIndex((sd) => sd.id === d.id);
 
           let defaultX: number;
           let defaultY: number;
@@ -390,7 +402,7 @@ function InnerGraph() {
       if (multiSubnet) {
         for (const n of initialNodes) {
           if (!n.id.startsWith('dev-')) continue;
-          const d = filteredDevices.find((fd: any) => `dev-${fd.id}` === n.id);
+          const d = filteredDevices.find((fd) => `dev-${fd.id}` === n.id);
           if (!d || !hasParseableIp(d)) continue;
           const prefix = d.ipAddress.split('.').slice(0, 3).join('.');
           const nodeY = n.position.y;
@@ -401,8 +413,8 @@ function InnerGraph() {
       if (Array.isArray(agents)) {
         // ── Pass 1: fetch every agent's containers in parallel ────────────────
         const agentContainerData = await Promise.all(
-          agents.map(async (a: any) => {
-            const empty = { agent: a, containers: [], hostMetrics: null as any };
+          agents.map(async (a) => {
+            const empty = { agent: a, containers: [] as DockerContainer[], hostMetrics: null as HostSummary | null };
             try {
               let agentIp: string | null = null;
               try { const url = new URL(a.endpointUrl); agentIp = url.hostname; } catch { return empty; }
@@ -411,18 +423,18 @@ function InnerGraph() {
               const statsRes = await apiFetch(`/agents/${a.id}/stats`).catch(() => null);
               if (!statsRes || !statsRes.ok) return empty;
 
-              let statsData: any;
+              let statsData: RawStats;
               try { statsData = await statsRes.json(); } catch { return empty; }
 
               const host = statsData?.host ?? statsData?.Host ?? null;
-              const hostMetrics = host ? {
+              const hostMetrics: HostSummary | null = host ? {
                 memoryUsedMB:  host.memoryUsedMB  ?? host.MemoryUsedMB  ?? 0,
                 memoryTotalMB: host.memoryTotalMB ?? host.MemoryTotalMB ?? 0,
                 diskUsedGB:    host.diskUsedGB    ?? host.DiskUsedGB    ?? 0,
                 diskTotalGB:   host.diskTotalGB   ?? host.DiskTotalGB   ?? 0
               } : null;
               // Containers are only shown when the agent IP matches a scanned device
-              const matchingDevice = devices.find((d: any) => d.ipAddress === agentIp);
+              const matchingDevice = devices.find((d) => d.ipAddress === agentIp);
               const containers = matchingDevice && Array.isArray(statsData?.containers) ? statsData.containers : [];
               return { agent: a, containers, hostMetrics };
             } catch (err) {
@@ -546,7 +558,7 @@ function InnerGraph() {
 
           const rowSize = Math.min(containerCount, 4);
 
-          containers.forEach((c: any, cIdx: number) => {
+          containers.forEach((c, cIdx) => {
             const row = Math.floor(cIdx / rowSize);
             const col = cIdx % rowSize;
             const rowItemCount = Math.min(rowSize, containerCount - row * rowSize);
@@ -614,7 +626,7 @@ function InnerGraph() {
   const onConnect = useCallback((params: Connection) => setEdges((eds) => addEdge(params, eds)), [setEdges]);
 
   // Handle Drag Position Saving
-  const onNodeDragStop = useCallback(async (event: any, node: Node) => {
+  const onNodeDragStop = useCallback(async (_event: unknown, node: Node) => {
     try {
       if (node.id === 'router') {
         await Promise.all([
@@ -697,7 +709,7 @@ function InnerGraph() {
     if (node.id.startsWith('container-') || node.id.startsWith('subnet-')) return;
     
     setEditingNode(node);
-    const nodeData = node.data as any;
+    const nodeData = node.data as GraphNodeData;
     if (node.id === 'router') {
       setEditName(nodeData.label || 'Main Router');
       setEditIp(nodeData.ip || '');
@@ -830,9 +842,9 @@ function InnerGraph() {
             <div className="flex justify-between items-center pt-4 border-t border-white/5">
               <button 
                  onClick={deleteNode} 
-                 className={`flex items-center gap-2 text-rose-500 hover:text-rose-400 hover:bg-rose-500/10 px-3 py-2 rounded-lg font-semibold transition-colors ${(editingNode.id === 'router' || (editingNode.data as any).status === 'Online') ? 'opacity-50 cursor-not-allowed' : ''}`}
-                 disabled={editingNode.id === 'router' || (editingNode.data as any).status === 'Online'} // Only offline devices should be deleted safely
-                 title={editingNode.id === 'router' ? "Cannot delete the main router." : (editingNode.data as any).status === 'Online' ? "Cannot delete Online entities. They must be offline first." : ""}
+                 className={`flex items-center gap-2 text-rose-500 hover:text-rose-400 hover:bg-rose-500/10 px-3 py-2 rounded-lg font-semibold transition-colors ${(editingNode.id === 'router' || (editingNode.data as GraphNodeData).status === 'Online') ? 'opacity-50 cursor-not-allowed' : ''}`}
+                 disabled={editingNode.id === 'router' || (editingNode.data as GraphNodeData).status === 'Online'} // Only offline devices should be deleted safely
+                 title={editingNode.id === 'router' ? "Cannot delete the main router." : (editingNode.data as GraphNodeData).status === 'Online' ? "Cannot delete Online entities. They must be offline first." : ""}
               >
                  <Trash2 className="w-4 h-4" /> Delete
               </button>

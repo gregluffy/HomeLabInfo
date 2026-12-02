@@ -4,51 +4,42 @@ import { createPortal } from "react-dom";
 import { X, Bell, Webhook, Save, Send, ShieldCheck, ChevronDown, Eye, EyeOff } from "lucide-react";
 import { apiFetch } from "@/lib/apiFetch";
 
-export default function SettingsModal({ 
-  isOpen, 
-  onClose,
-}: { 
-  isOpen: boolean, 
-  onClose: () => void, 
-}) {
+/** Read several settings; a missing or unreachable key reads as "". */
+async function loadSettingValues(keys: string[]): Promise<string[]> {
+  return Promise.all(keys.map(async (k) => {
+    try {
+      const res = await apiFetch(`/settings/${k}`);
+      return res.ok ? ((await res.json())?.value ?? "") : "";
+    } catch {
+      return "";
+    }
+  }));
+}
+
+export default function SettingsModal({ isOpen, onClose }: { isOpen: boolean, onClose: () => void }) {
+  // Mounting the form only while open gives every opening fresh state and a fresh load.
+  if (!isOpen) return null;
+  return <SettingsForm onClose={onClose} />;
+}
+
+function SettingsForm({ onClose }: { onClose: () => void }) {
   const [webhookUrl, setWebhookUrl] = useState("");
   const [provider, setProvider] = useState("discord");
   const [enableDhcp, setEnableDhcp] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [showWebhook, setShowWebhook] = useState(false);
   const [testStatus, setTestStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
 
-  const fetchSettings = async () => {
-    setIsLoading(true);
-    try {
-      const keys = ["WebhookUrl", "WebhookProvider", "EnableDhcpListening"];
-      const results = await Promise.all(keys.map(async (k) => {
-        try {
-            const res = await apiFetch(`/settings/${k}`);
-            if (res.ok) return await res.json();
-            return { value: "" };
-        } catch {
-            return { value: "" };
-        }
-      }));
-      
-      setWebhookUrl(results[0]?.value || "");
-      setProvider(results[1]?.value || "discord");
-      setEnableDhcp(results[2]?.value === "true");
-    } catch (err) {
-      console.error("Failed to fetch settings", err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (isOpen) {
-      fetchSettings();
-    }
-  }, [isOpen]);
+    loadSettingValues(["WebhookUrl", "WebhookProvider", "EnableDhcpListening"]).then(([url, prov, dhcp]) => {
+      setWebhookUrl(url);
+      setProvider(prov || "discord");
+      setEnableDhcp(dhcp === "true");
+      setIsLoading(false);
+    });
+  }, []);
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -99,7 +90,7 @@ export default function SettingsModal({
     }
   };
 
-  if (!isOpen || typeof document === 'undefined') return null;
+  if (typeof document === 'undefined') return null;
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">

@@ -16,11 +16,11 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   const router = useRouter();
   const pathname = usePathname();
 
+  // The setup page must render before any account exists, so it never waits on the auth check.
+  const isSetupPage = pathname === "/setup";
+
   useEffect(() => {
-    if (pathname === "/setup") {
-      setReady(true);
-      return;
-    }
+    if (isSetupPage) return;
 
     (async () => {
       try {
@@ -59,9 +59,9 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         setReady(true);
       }
     })();
-  }, [pathname, router]);
+  }, [pathname, router, isSetupPage]);
 
-  if (!ready) {
+  if (!ready && !isSetupPage) {
     return (
       <div className="h-screen flex items-center justify-center bg-neutral-950">
         <div className="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
