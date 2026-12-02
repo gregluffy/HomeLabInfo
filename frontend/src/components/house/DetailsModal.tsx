@@ -87,7 +87,7 @@ function AgentDetails({ agentId }: { agentId: number }) {
       )}
 
       {host && (
-        <div className="grid gap-3 mb-5 p-3 rounded-xl bg-black/30 border border-white/5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5 mb-5 p-3 rounded-xl bg-black/30 border border-white/5">
           <Bar label="CPU" pct={Math.round(host.cpuPercentage)} />
           <Bar label="RAM" used={host.memoryUsedMB / 1024} total={host.memoryTotalMB / 1024} unit="GB" />
           <Bar label="DISK" used={host.diskUsedGB} total={host.diskTotalGB} unit="GB" />
@@ -118,7 +118,7 @@ function AgentDetails({ agentId }: { agentId: number }) {
       )}
 
       {stats && (
-        <div className="grid gap-1.5">
+        <div className="grid grid-cols-1 gap-1.5">
           {containers.length === 0 && <p className="text-sm text-neutral-500 py-4 text-center">{query ? 'No containers match.' : 'This agent reports no containers.'}</p>}
           {containers.map(c => {
             const up = c.state === 'running';
@@ -129,7 +129,7 @@ function AgentDetails({ agentId }: { agentId: number }) {
                   <div className="text-sm font-semibold text-white truncate" title={c.name}>{c.name.replace(/^\//, '')}</div>
                   <div className="text-[11px] font-mono text-neutral-500 truncate" title={c.image}>{c.image}</div>
                 </div>
-                <span className={`text-[10px] font-mono shrink-0 max-w-[40%] truncate ${up ? 'text-emerald-300/80' : 'text-neutral-500'}`} title={c.status}>{c.status || c.state}</span>
+                <span className={`text-[11px] font-mono shrink-0 max-w-[45%] truncate ${up ? 'text-emerald-300/80' : 'text-neutral-500'}`} title={c.status}>{c.status || c.state}</span>
               </div>
             );
           })}
@@ -149,7 +149,7 @@ function DeviceDetails({ deviceId }: { deviceId: number }) {
   return (
     <>
       <div className="flex items-center gap-2 text-white font-bold mb-3"><RouterIcon className="w-4 h-4 text-emerald-400" />{d.hostName || 'Unknown'}</div>
-      <div className="p-3 rounded-xl bg-black/30 border border-white/5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 p-3 rounded-xl bg-black/30 border border-white/5">
         <Row k="Status" v={<span className={online ? 'text-emerald-400' : 'text-rose-400'}>{d.status}</span>} />
         <Row k="IP address" v={d.ipAddress || '—'} />
         <Row k="MAC address" v={d.macAddress || '—'} />
@@ -177,7 +177,7 @@ export default function DetailsModal({ link, title, onClose }: { link: DeviceLin
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-neutral-900 border border-white/10 rounded-2xl w-full max-w-xl shadow-2xl flex flex-col max-h-[90vh]">
+      <div className="bg-neutral-900 border border-white/10 rounded-2xl w-full max-w-4xl shadow-2xl flex flex-col max-h-[90vh]">
         <div className="flex justify-between items-center px-5 py-4 border-b border-white/10">
           <h3 className="font-bold text-white flex items-center gap-2 min-w-0">
             <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${online === true ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : online === false ? 'bg-rose-500' : 'bg-neutral-500'}`} />

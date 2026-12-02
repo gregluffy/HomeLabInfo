@@ -5,18 +5,25 @@
 # Replaces the old GitLab CI. Builds the multi-arch Docker images locally,
 # pushes them to Docker Hub, then tags the release and publishes it on GitHub.
 #
-# Usage:
-#   scripts/release.sh 1.0.0.21 --notes notes.md          # full release
-#   scripts/release.sh 1.0.0.21-RC1 --notes notes.md      # release candidate
-#   scripts/release.sh 1.0.0.21 --dry-run                 # checks + builds, publishes nothing
+# Usage (see RELEASING.md):
+#   scripts/release.sh                        # asks for the version, then asks to confirm
+#   scripts/release.sh 1.0.0.22               # version given; still asks to confirm
+#   scripts/release.sh 1.0.0.22-RC1           # release candidate (no :latest, GitHub pre-release)
+#   scripts/release.sh --dry-run              # every check + both image builds, publishes nothing
+#   scripts/release.sh 1.0.0.22 --yes         # no prompts (only when the owner explicitly approved)
 #
 # Options:
-#   --notes FILE   Markdown release notes for GitHub (required unless --dry-run)
+#   --notes FILE   Release notes to use instead of RELEASE_NOTES.md
 #   --dry-run      Run every check and build both images, but change and push nothing
-#   --yes          Don't ask for the final confirmation (for non-interactive runs)
+#   --yes          Skip the confirmation. Without a terminal, the version and --yes are required.
+#
+# Release notes: RELEASE_NOTES.md (repo root, committed) holds only the latest
+# release's notes. Its first line must be "# vX" for the version being released,
+# so stale notes are never published; that heading is dropped from the GitHub text.
 #
 # What a release does, in order (nothing leaves this machine until step 5):
-#   1. Checks: on `develop`, clean tree, in sync with origin, tag unused, tools ready
+#   1. Checks: on `develop`, clean tree, in sync with origin, tag unused, notes written
+#      for this version, tools ready. Then shows a summary and asks to confirm, once.
 #   2. Runs the backend tests and the frontend lint + build
 #   3. Commits "chore: bump version to X" on develop (csproj x2, package.json/lock, manual)
 #   4. Merges develop into main (--no-ff), tags vX, fast-forwards develop to that merge
@@ -53,26 +60,42 @@ while [[ $# -gt 0 ]]; do
     --notes)   NOTES="${2:-}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --yes)     ASSUME_YES=1; shift ;;
-    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -E/p' "$0" | sed '$d'; exit 0 ;;
     -*)        die "Unknown option: $1" ;;
     *)         [[ -z "$VERSION" ]] || die "Only one version may be given"; VERSION="$1"; shift ;;
   esac
 done
 
-[[ -n "$VERSION" ]] || die "Give a version, e.g. scripts/release.sh 1.0.0.21 --notes notes.md"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(-RC[0-9]*)?$ ]] \
-  || die "Version must look like 1.0.0.21 or 1.0.0.21-RC1 (got '$VERSION')"
-TAG="v$VERSION"
-IS_RC=0; [[ "$VERSION" == *-RC* ]] && IS_RC=1
-
-if [[ $DRY_RUN -eq 0 ]]; then
-  [[ -n "$NOTES" ]] || die "--notes FILE is required for a release (GitHub release text)"
-  [[ -s "$NOTES" ]] || die "Notes file '$NOTES' is missing or empty"
+if [[ -n "$NOTES" ]]; then
+  [[ -f "$NOTES" ]] || die "Notes file '$NOTES' not found"
   NOTES="$(cd "$(dirname "$NOTES")" && pwd)/$(basename "$NOTES")"
 fi
 
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
+NOTES="${NOTES:-$ROOT/RELEASE_NOTES.md}"
+CURRENT="$(grep -oPm1 '(?<=<Version>)[^<]+' backend/HomeLabInfo.Api.csproj)"
+
+if [[ -z "$VERSION" ]]; then
+  [[ -t 0 ]] || die "No version given and no terminal to ask on. Pass it: scripts/release.sh 1.0.0.22"
+  # Suggest the version the release notes were written for, else the next number.
+  SUGGEST=""
+  heading="$(grep -m1 -v '^[[:space:]]*$' "$NOTES" 2>/dev/null || true)"
+  if [[ "$heading" =~ ^\#\ v([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(-RC[0-9]*)?)$ && "${BASH_REMATCH[1]}" != "$CURRENT" ]]; then
+    SUGGEST="${BASH_REMATCH[1]}"
+  elif [[ "$CURRENT" =~ ^([0-9]+\.[0-9]+\.[0-9]+\.)([0-9]+)$ ]]; then
+    SUGGEST="${BASH_REMATCH[1]}$(( BASH_REMATCH[2] + 1 ))"
+  fi
+  echo "Current version: $CURRENT"
+  read -r -p "Version to release${SUGGEST:+ [$SUGGEST]}: " VERSION
+  VERSION="${VERSION:-$SUGGEST}"
+  [[ -n "$VERSION" ]] || die "No version given"
+fi
+
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(-RC[0-9]*)?$ ]] \
+  || die "Version must look like 1.0.0.21 or 1.0.0.21-RC1 (got '$VERSION')"
+TAG="v$VERSION"
+IS_RC=0; [[ "$VERSION" == *-RC* ]] && IS_RC=1
 
 # ── 1. Preflight ─────────────────────────────────────────────────────────────
 step "Preflight checks"
@@ -93,7 +116,20 @@ if git rev-parse --verify --quiet refs/heads/main >/dev/null; then
   git merge-base --is-ancestor main origin/main || require "Local main has commits that are not on origin/main; push or drop them first"
 fi
 
-CURRENT="$(grep -oPm1 '(?<=<Version>)[^<]+' backend/HomeLabInfo.Api.csproj)"
+# Release notes: must exist, start with "# $TAG", and have text under that heading.
+NOTES_BODY="$(mktemp)"; BUILD_DIRS+=("$NOTES_BODY")
+NOTES_HEADING="$( [[ -f "$NOTES" ]] && grep -m1 -v '^[[:space:]]*$' "$NOTES" || true)"
+if [[ ! -f "$NOTES" ]]; then
+  require "Release notes not found: $NOTES"
+elif [[ "$NOTES_HEADING" != "# $TAG" ]]; then
+  require "$(basename "$NOTES") must start with '# $TAG' (found '${NOTES_HEADING:-nothing}'). Write this release's notes there first."
+else
+  # Everything after the heading, without leading blank lines.
+  awk -v h="# $TAG" 'found { if (body || NF) { body = 1; print } } $0 == h && !found { found = 1 }' "$NOTES" > "$NOTES_BODY"
+  [[ -s "$NOTES_BODY" ]] || require "$(basename "$NOTES") has no text under '# $TAG'"
+fi
+echo "  release notes: $(basename "$NOTES") ($(wc -l < "$NOTES_BODY") lines)"
+
 echo "  current version: $CURRENT  →  new version: $VERSION"
 [[ "$CURRENT" != "$VERSION" ]] || die "Version $VERSION is already set; pick the next one"
 
@@ -110,6 +146,21 @@ if ! docker buildx inspect "$BUILDER" >/dev/null 2>&1; then
 fi
 docker buildx inspect "$BUILDER" --bootstrap | grep -q 'linux/arm64' \
   || die "Builder '$BUILDER' cannot build linux/arm64. Install QEMU binfmt: docker run --privileged --rm tonistiigi/binfmt --install arm64"
+
+# ── Confirmation (once, before anything slow or anything that changes state) ──
+if [[ $DRY_RUN -eq 0 ]]; then
+  echo
+  echo "Ready to release $TAG (current $CURRENT):"
+  echo "  • notes:  $(basename "$NOTES"), starting \"$(head -1 "$NOTES_BODY")\""
+  echo "  • git:    bump commit on develop, merge into main, tag $TAG, push develop + main + tag"
+  echo "  • images: $HUB_APP:$TAG, $HUB_AGENT:$TAG$([[ $IS_RC -eq 0 ]] && echo ', and :latest (what users pull)') (amd64 + arm64)"
+  echo "  • github: release $TAG$([[ $IS_RC -eq 1 ]] && echo ' (pre-release)')"
+  if [[ $ASSUME_YES -eq 0 ]]; then
+    [[ -t 0 ]] || die "No terminal to confirm on. Pass --yes (only with the owner's explicit approval)"
+    read -r -p "Publish $TAG? Tests and builds run first, then it publishes without asking again. [y/N] " answer
+    [[ "$answer" =~ ^([Yy]|[Yy][Ee][Ss])$ ]] || die "Aborted; nothing was changed"
+  fi
+fi
 
 # ── 2. Tests and builds ──────────────────────────────────────────────────────
 step "Backend tests"
@@ -146,14 +197,6 @@ if [[ $DRY_RUN -eq 1 ]]; then
   echo "   git:    bump commit on develop, merge into main, tag $TAG, push all three"
   echo "   github: release $TAG$([[ $IS_RC -eq 1 ]] && echo ' (pre-release)')"
   exit 0
-fi
-
-# ── Confirmation ─────────────────────────────────────────────────────────────
-echo
-echo "About to publish $TAG: Docker Hub images$([[ $IS_RC -eq 0 ]] && echo ' (including :latest, which users pull)'), git tag, GitHub release."
-if [[ $ASSUME_YES -eq 0 ]]; then
-  read -r -p "Type the version ($VERSION) to continue: " answer
-  [[ "$answer" == "$VERSION" ]] || die "Aborted"
 fi
 
 START_DEVELOP="$(git rev-parse develop)"
@@ -211,7 +254,7 @@ git push --quiet origin develop main "$TAG"
 
 # ── 7. GitHub release ────────────────────────────────────────────────────────
 step "Creating GitHub release $TAG"
-gh_args=(--title "$TAG" --notes-file "$NOTES" --verify-tag)
+gh_args=(--title "$TAG" --notes-file "$NOTES_BODY" --verify-tag)
 if [[ $IS_RC -eq 1 ]]; then gh_args+=(--prerelease); else gh_args+=(--latest); fi
 gh release create "$TAG" "${gh_args[@]}"
 
